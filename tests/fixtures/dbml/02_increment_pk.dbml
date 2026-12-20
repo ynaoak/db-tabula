@@ -1,0 +1,5 @@
+Table users {
+  id bigint [pk, increment]
+  email varchar(320) [not null, unique]
+  created_at timestamp [not null]
+}

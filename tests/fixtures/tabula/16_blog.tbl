@@ -1,0 +1,19 @@
+table users {
+  id       int @pk @auto
+  username varchar(50) @unique
+}
+
+table posts {
+  id           int @pk @auto
+  author_id    int -> users.id @cascade
+  title        varchar(255)
+  body         text?
+  published_at timestamptz?
+}
+
+table comments {
+  id        int @pk @auto
+  post_id   int -> posts.id @cascade
+  author_id int -> users.id
+  body      text
+}

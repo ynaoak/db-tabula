@@ -1,0 +1,16 @@
+{
+  "name": "@db-tabula/core-wasm",
+  "type": "module",
+  "description": "WASM core for db-tabula — SQL parsing, IR, emit",
+  "version": "0.1.0",
+  "files": [
+    "core_wasm_bg.wasm",
+    "core_wasm.js",
+    "core_wasm.d.ts"
+  ],
+  "main": "core_wasm.js",
+  "types": "core_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

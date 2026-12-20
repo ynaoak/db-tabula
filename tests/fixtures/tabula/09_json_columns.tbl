@@ -1,0 +1,6 @@
+table events {
+  id       bigint @pk @auto
+  kind     varchar(64)
+  payload  json?
+  metadata json?
+}

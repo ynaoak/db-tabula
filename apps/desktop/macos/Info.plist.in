@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template for db-tabula.app/Contents/Info.plist.
+
+  @VERSION@ and @BUNDLE_ID@ are substituted by scripts/macos-bundle.sh; every
+  other value is fixed here rather than passed in, so the shipped metadata is
+  reviewable in git instead of assembled inside a shell script.
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>db-tabula</string>
+	<key>CFBundleDisplayName</key>
+	<string>db-tabula</string>
+	<key>CFBundleIdentifier</key>
+	<string>@BUNDLE_ID@</string>
+
+	<!-- The user-visible version, and the build number the App Store orders
+	     uploads by. They are kept equal: this project cuts one build per
+	     version, and a build number that silently diverges from the version is
+	     a reliable source of "this upload already exists" rejections. -->
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+
+	<key>CFBundleExecutable</key>
+	<string>db-tabula-gui</string>
+	<key>CFBundleIconFile</key>
+	<string>db-tabula.icns</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+
+	<!-- iced/winit needs a real window server session; this is not a daemon. -->
+	<key>LSBackgroundOnly</key>
+	<false/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+
+	<!-- Both architectures are shipped in one universal binary, so no Rosetta
+	     translation is expected on Apple silicon. -->
+	<key>LSRequiresNativeExecution</key>
+	<true/>
+
+	<!-- The floor the CI build targets. Raise it here and in
+	     scripts/macos-bundle.sh together — a plist claiming support the
+	     binary does not have produces a crash on launch, not a clean refusal. -->
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+
+	<!--
+	  Export-compliance declaration. The app uses encryption only by way of
+	  TLS to database servers and HTTPS to fetch release metadata — the
+	  "limited to authentication / standard protocols" exemption — so App
+	  Store Connect does not need a yearly self-classification report. Declared
+	  here so each upload does not re-ask the question.
+
+	  This is the answer for *this* app's current feature set. Adding
+	  encryption that is not a standard transport protocol (say, encrypting
+	  saved credentials with a bundled cipher) makes it wrong.
+	-->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+
+	<key>NSHumanReadableCopyright</key>
+	<string>Licensed under the PolyForm Noncommercial License 1.0.0. See LICENSE.md in the source repository.</string>
+</dict>
+</plist>

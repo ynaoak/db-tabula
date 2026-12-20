@@ -1,0 +1,73 @@
+[package]
+name = "db-tabula-gui"
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+description = "Desktop GUI for db-tabula — a unified ER/schema studio and database client, in pure Rust (iced)."
+repository = "https://github.com/ynaoak/db-tabula"
+
+[[bin]]
+name = "db-tabula-gui"
+path = "src/main.rs"
+
+[dependencies]
+# Pure-Rust GUI. The `tokio` feature makes iced's async executor a Tokio
+# runtime, so the database client (sqlx / tiberius / reqwest) works inside
+# `Task::perform` futures. `canvas` powers the Studio ER diagram.
+# `advanced` exposes the `text::Highlighter` trait the Studio editor's SQL
+# comment highlighter implements (`src/sql_highlight.rs`). It only flips
+# feature flags on iced_core/iced_widget — no new crates enter the graph, and
+# notably not the `highlighter` feature, whose syntect grammar/theme bundle
+# would be far more than comment dimming needs.
+iced = { version = "0.14", features = ["tokio", "canvas", "advanced"] }
+
+# Schema engine (parse / emit / diff) — the same Rust core the web app uses
+# via WASM, here called directly. We use its internal modules, not the
+# wasm-bindgen wrappers.
+core-wasm = { path = "../../packages/core-wasm" }
+
+# Database client toolkit (connect / query across the supported backends).
+db_tabula = { package = "db-tabula", path = "../cli" }
+
+# Native "Open"/"Save" file dialogs (Studio DDL files, Database config path).
+rfd = "0.15"
+
+# Blocking-thread offload for the Studio's CPU-bound parse/convert/format
+# (`tokio::task::spawn_blocking` inside `Task::perform` futures). The runtime
+# itself is the one iced's `tokio` feature already starts.
+tokio = { version = "1", features = ["rt"] }
+
+# The update check's one HTTP call (GitHub Releases). Same version and feature
+# set the `db-tabula` toolkit already pulls in, so no new crate — and
+# `rustls-tls` keeps it off the host's OpenSSL, which matters for a build that
+# has to run unmodified from a store package.
+reqwest = { version = "0.12", default-features = false, features = [
+    "json",
+    "rustls-tls",
+] }
+# Deserializing the two fields we read out of the release JSON.
+serde = { version = "1", features = ["derive"] }
+# Formatting the "last checked" timestamp; already in the graph via db-tabula.
+chrono = { version = "0.4", default-features = false, features = [
+    "clock",
+    "std",
+] }
+
+# Asking Windows whether this process has MSIX package identity — the runtime
+# half of `channel.rs`'s store detection. Version-matched to what the graph
+# already resolves, so it adds no new crate.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Storage_Packaging_Appx",
+] }
+
+[build-dependencies]
+# Embeds assets/icon.ico + version metadata into the Windows .exe (build.rs);
+# a no-op on other targets.
+winresource = "0.1"
+
+# NOTE: the `iced_tiny_skia` crates-io patch (vendored fix for the 0.14.0
+# software-renderer canvas clipping bug — see vendor/iced_tiny_skia/README.md)
+# lives in the root workspace manifest (/Cargo.toml): `[patch.crates-io]` is
+# only honored at the workspace root.

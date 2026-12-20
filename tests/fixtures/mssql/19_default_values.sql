@@ -1,0 +1,9 @@
+CREATE TABLE tasks (
+    id INT IDENTITY(1,1) NOT NULL,
+    title NVARCHAR(255) NOT NULL,
+    status NVARCHAR(20) NOT NULL DEFAULT 'pending',
+    priority INT NOT NULL DEFAULT 0,
+    is_archived BIT NOT NULL DEFAULT 0,
+    created_at DATETIME2(7) NOT NULL DEFAULT GETUTCDATE(),
+    CONSTRAINT pk_tasks PRIMARY KEY (id)
+);

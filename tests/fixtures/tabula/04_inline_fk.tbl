@@ -1,0 +1,9 @@
+table users {
+  id   int @pk @auto
+  name varchar(100)
+}
+
+table orders {
+  id      int @pk @auto
+  user_id int -> users.id
+}

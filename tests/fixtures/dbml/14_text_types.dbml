@@ -1,0 +1,6 @@
+Table documents {
+  id int [pk, increment]
+  title varchar(200) [not null]
+  summary varchar(1000)
+  body text
+}

@@ -1,0 +1,10 @@
+CREATE TABLE affinity_test (
+    id INTEGER PRIMARY KEY,
+    a INT NOT NULL,
+    b INT2 NOT NULL,
+    c INT8 NOT NULL,
+    d TINYINT NOT NULL,
+    e SMALLINT NOT NULL,
+    f MEDIUMINT NOT NULL,
+    g BIGINT NOT NULL
+);

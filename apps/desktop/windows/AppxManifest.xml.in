@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Template for the MSIX package manifest. @VERSION@ and @PUBLISHER@ are
+  substituted by scripts/windows-msix.ps1.
+
+  This packages the ordinary Win32 executable as a full-trust MSIX rather than
+  rewriting the app for the sandboxed app model: the desktop GUI opens native
+  file dialogs and outbound database sockets, both of which a full-trust
+  package does exactly as the plain .exe does.
+
+  The build that goes in here is compiled with DB_TABULA_CHANNEL=msstore, so
+  it never offers to update itself — Microsoft Store policy 10.8.4 requires
+  that updates come from the Store.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <!--
+    Name and Publisher must match the values reserved in Partner Center
+    exactly, and Publisher must equal the subject of the signing certificate,
+    or the package will not install. Version is four parts and its revision
+    (last) field must be 0 for Store submissions — the Store assigns that
+    field itself.
+  -->
+  <Identity
+    Name="ynaoak.db-tabula"
+    Publisher="@PUBLISHER@"
+    Version="@VERSION@"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>db-tabula</DisplayName>
+    <PublisherDisplayName>ynaoak</PublisherDisplayName>
+    <Logo>assets\StoreLogo.png</Logo>
+    <Description>A unified ER/schema studio and database client.</Description>
+  </Properties>
+
+  <Dependencies>
+    <!-- 10.0.17763.0 (Windows 10 1809) is the floor for packaged full-trust
+         desktop apps distributed through the Store. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0"
+                        MaxVersionTested="10.0.22621.0" />
+  </Dependencies>
+
+  <Resources>
+    <!-- The app ships its own English and Japanese strings and picks between
+         them in Settings, so both are declared as package languages. -->
+    <Resource Language="en-us" />
+    <Resource Language="ja-jp" />
+  </Resources>
+
+  <Applications>
+    <Application Id="dbTabula"
+                 Executable="db-tabula-gui.exe"
+                 EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="db-tabula"
+        Description="A unified ER/schema studio and database client."
+        BackgroundColor="#0B0F19"
+        Square150x150Logo="assets\Square150x150Logo.png"
+        Square44x44Logo="assets\Square44x44Logo.png" />
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- The one capability a packaged Win32 app needs: it runs with the same
+         privileges as the unpackaged .exe. Network access is not separately
+         gated for full-trust packages, so no internetClient declaration is
+         needed (or honored) here. -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

@@ -1,0 +1,7 @@
+CREATE TABLE events (
+    id BIGINT IDENTITY(1,1) NOT NULL,
+    source NVARCHAR(100) NOT NULL,
+    payload NVARCHAR(MAX),
+    created_at DATETIME2(7) NOT NULL DEFAULT GETUTCDATE(),
+    CONSTRAINT pk_events PRIMARY KEY (id)
+);

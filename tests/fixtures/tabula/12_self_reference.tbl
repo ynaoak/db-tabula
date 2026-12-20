@@ -1,0 +1,5 @@
+table categories {
+  id        int @pk @auto
+  name      varchar(100)
+  parent_id int? -> categories.id @on_delete(set_null)
+}

@@ -1,0 +1,6 @@
+CREATE TABLE rectangles (
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    width DECIMAL(10, 2) NOT NULL,
+    height DECIMAL(10, 2) NOT NULL,
+    area DECIMAL(20, 4) GENERATED ALWAYS AS (width * height) STORED
+);

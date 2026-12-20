@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Entitlements for a sandboxed (Mac App Store, or notarized-sandbox) build
+	  of the db-tabula desktop GUI. See PACKAGING.md for how these are applied
+	  at codesign time; a non-sandboxed Developer ID build does not need this
+	  file.
+
+	  The guiding rule is least privilege: this app touches files only through
+	  the native dialog and talks only to servers the user configured, so it
+	  asks for exactly those two things and nothing broader.
+	-->
+
+	<!-- Required for any sandboxed app. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+
+	<!--
+	  Outbound network access — the entitlement without which this app does
+	  not function at all under the sandbox. Every database connection
+	  (PostgreSQL, MySQL, SQL Server, BigQuery, Spanner), every SSH tunnel
+	  hop, and the update check are outbound client sockets, and the sandbox
+	  denies all of them by default.
+
+	  Note there is deliberately no `network.server` counterpart: the app
+	  never listens. An SSH tunnel binds a local forwarding port, which is a
+	  loopback listener — allowed inside the sandbox without the server
+	  entitlement, since it accepts nothing from off-machine.
+	-->
+	<key>com.apple.security.network.client</key>
+	<true/>
+
+	<!-- Read files the user opens via the dialog: Studio DDL, the Database
+	     config .toml, Analyze log / schema files, and SSH private keys. -->
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
+
+	<!-- Write files the user chooses via the save dialog: Studio "Save…",
+	     grid CSV/JSON export, and Analyze digest export. Read-write supersedes
+	     read-only for saved locations, so both keys are present intentionally. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+</dict>
+</plist>

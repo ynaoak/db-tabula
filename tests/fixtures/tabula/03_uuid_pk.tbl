@@ -1,0 +1,5 @@
+table sessions {
+  id         uuid @pk
+  token      varchar(128)
+  expires_at timestamptz?
+}

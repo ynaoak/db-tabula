@@ -1,0 +1,22 @@
+enum order_state { pending, paid, shipped, cancelled }
+
+table customers {
+  id    int @pk @auto
+  email varchar(255) @unique
+}
+
+table orders {
+  id          bigint @pk @auto
+  customer_id int -> customers.id
+  state       order_state = 'pending'
+  total       decimal(12,2)
+}
+
+table order_items {
+  order_id bigint
+  line_no  int
+  sku      varchar(64)
+  qty      int = 1
+  pk (order_id, line_no)
+  fk (order_id) -> orders.id @cascade
+}

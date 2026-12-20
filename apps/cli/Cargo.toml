@@ -1,0 +1,69 @@
+[package]
+name = "db-tabula"
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+description = "Database design + client toolkit: introspect schemas, plan migrations, and run differential syncs across BigQuery, Spanner, PostgreSQL, MySQL, and SQL Server (read, convert to the target design, UPSERT/prune to eliminate diffs)."
+repository = "https://github.com/ynaoak/db-tabula"
+readme = "README.md"
+
+[[bin]]
+name = "db-tabula"
+path = "src/main.rs"
+
+[lib]
+name = "db_tabula"
+path = "src/lib.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt", "macros", "time", "net", "sync", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+gcp_auth = "0.12"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "mysql", "sqlite", "chrono", "bigdecimal", "json"] }
+tiberius = { version = "0.12", default-features = false, features = ["tds73", "rustls", "chrono"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+csv = "1"
+url = "2"
+# Decoding percent-encoded userinfo (user/password) when splitting a
+# connection URL back into discrete fields for the desktop GUI's connection
+# form — already in the dependency graph transitively via `url`.
+percent-encoding = "2"
+# Display-column measurement (East Asian Width) for terminal table alignment —
+# CJK and emoji cells are 2 columns wide, combining marks 0.
+unicode-width = "0.2"
+# Line editing + persistent history for the interactive `repl` command.
+# Non-TTY stdin (pipes, tests) bypasses rustyline entirely, so it is only
+# exercised in real terminals.
+rustyline = "17"
+# Pure-Rust async SSH (tokio-based) for connection-manager tunneling — no
+# libssh2 system dependency, which matters for a portable desktop app (see
+# apps/cli/src/ssh_tunnel.rs doc comment for the version/API notes).
+#
+# default-features off: russh's default crypto backend is aws-lc-rs, whose
+# aws-lc-sys build script requires NASM on Windows/MSVC (not installed by
+# default, and not something a portable desktop app should demand). `ring`
+# is a pure-Rust-buildable alternative backend with the same public API —
+# no code changes needed in ssh_tunnel.rs.
+russh = { version = "0.62", default-features = false, features = ["flate2", "ring", "rsa"] }
+
+# Schema engine (parse / emit across dialects) — the same Rust core the web
+# app uses via WASM, here called directly for the `convert` command. It builds
+# natively (the desktop GUI links it too); only its `rlib` face is used here.
+# Migration file checksums (`migration verify`). Already in the dependency
+# graph via sqlx and russh, so this adds nothing to the build.
+sha2 = "0.10"
+
+core-wasm = { path = "../../packages/core-wasm" }
+
+[dev-dependencies]
+serde_json = "1"

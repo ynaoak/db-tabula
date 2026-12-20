@@ -1,0 +1,11 @@
+{
+  "name": "@db-tabula/core-wasm-build",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "bash ../../scripts/build-wasm.sh",
+    "build:dev": "bash ../../scripts/build-wasm.sh --dev",
+    "check": "bash ../../scripts/build-wasm.sh --check",
+    "test": "cargo test"
+  }
+}

@@ -1,0 +1,26 @@
+# Seed for the BigQuery emulator used by scripts/e2e-bigquery.sh.
+# The emulator has no DDL over REST worth driving from the suite, so the
+# fixture table is declared here and loaded at startup.
+projects:
+  - id: test-project
+    datasets:
+      - id: e2e
+        tables:
+          - id: dbt_e2e_src
+            columns:
+              - name: id
+                type: INTEGER
+              - name: name
+                type: STRING
+              - name: score
+                type: INTEGER
+            data:
+              - id: 1
+                name: Ada
+                score: 10
+              - id: 2
+                name: Lin
+                score: 20
+              - id: 3
+                name: Mae
+                score: 30

@@ -1,0 +1,275 @@
+name: Release
+
+# v* タグの push で CLI と GUI を Linux / macOS / Windows 向けにビルドし、
+# SHA256SUMS.txt を付けて Release を公開する。
+# タグは開発リポジトリの scripts/release-public.sh（sync-from-dev.yml 経由）が打つ。
+# 途中で失敗したら Actions の "Run workflow" に同じタグを入れて再実行できる
+# （既存の draft Release を再利用し、同名の添付は削除して上書きする）。
+#
+# このファイルはテンプレート:
+#   dev の scripts/public-repo/overlay/.github/workflows/release.yml が正。
+#   リリースのたびに .github ごと全置換されるので、public を直接編集しない。
+#
+# 成果物（X.Y.Z はバージョン。いずれも LICENSE.md 入り）:
+#   db-tabula-cli_X.Y.Z_linux-x86_64.tar.gz     db-tabula-gui_X.Y.Z_linux-x86_64.tar.gz
+#   db-tabula-cli_X.Y.Z_macos-universal.tar.gz  db-tabula-gui_X.Y.Z_macos-universal.app.zip
+#   db-tabula-cli_X.Y.Z_windows-x86_64.zip      db-tabula-gui_X.Y.Z_windows-x86_64.zip
+#   SHA256SUMS.txt
+# いずれもコード署名・公証なし。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "リリースするタグ（例: v0.1.0）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  CARGO_TERM_COLOR: always
+  # 配布物は更新確認（GitHub Releases を見て新版を通知）が有効な "direct" チャネルでビルドする
+  DB_TABULA_CHANNEL: direct
+
+jobs:
+  # 各ビルドが同じ Release に添付できるよう、先に draft を 1 つだけ作る。
+  create-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      # タグと package.json / Cargo.toml の version 一致を確認
+      - name: Verify tag matches app versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          PKG=$(node -p "require('./package.json').version")
+          CLI=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' apps/cli/Cargo.toml | head -1)
+          GUI=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' apps/desktop/Cargo.toml | head -1)
+          echo "tag=$V package.json=$PKG cli=$CLI gui=$GUI"
+          if [ "$V" != "$PKG" ] || [ "$V" != "$CLI" ] || [ "$V" != "$GUI" ]; then
+            echo "::error::version mismatch between tag and app files"
+            exit 1
+          fi
+
+      - name: Create (or reuse) draft release
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
+          if [ -z "$id" ]; then
+            cat > notes.md <<'NOTES'
+          お使いの OS に合ったファイルをダウンロードしてください（`X.Y.Z` はバージョン）。
+          Web アプリは <https://db-tabula.ynaoak.dev> からそのまま使えます。
+
+          | OS | CLI (`db-tabula`) | GUI (`db-tabula-gui`) |
+          | --- | --- | --- |
+          | Windows (x86_64) | `db-tabula-cli_X.Y.Z_windows-x86_64.zip` | `db-tabula-gui_X.Y.Z_windows-x86_64.zip` |
+          | macOS (Apple Silicon / Intel) | `db-tabula-cli_X.Y.Z_macos-universal.tar.gz` | `db-tabula-gui_X.Y.Z_macos-universal.app.zip` |
+          | Linux (x86_64) | `db-tabula-cli_X.Y.Z_linux-x86_64.tar.gz` | `db-tabula-gui_X.Y.Z_linux-x86_64.tar.gz` |
+
+          `SHA256SUMS.txt` で各ファイルのチェックサムを確認できます。
+
+          **コード署名・公証をしていません。** 初回起動時に OS の警告が出ることがあります。
+
+          - Windows (SmartScreen): 「詳細情報」→「実行」
+          - macOS (Gatekeeper): `.app` を右クリック →「開く」。または `xattr -dr com.apple.quarantine db-tabula.app`
+          - Linux: 展開後に実行権限を確認してください（`chmod +x`）。GUI には GTK3 / xkbcommon などの共有ライブラリが必要です。
+          NOTES
+            # 作成直後の一覧 API にはまだ出てこないことがあるので、作成 API の応答から ID を取る
+            id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$TAG" -f name="db-tabula $TAG" -F body=@notes.md -F draft=true --jq .id)
+          fi
+          if [ -z "$id" ]; then
+            echo "::error::could not determine the release id for $TAG"
+            exit 1
+          fi
+          echo "release id: $id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: create-release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux-x86_64
+          - os: macos-latest
+            platform: macos-universal
+          - os: windows-latest
+            platform: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      # ID が無いと添付先が決まらず、ビルドだけして何も公開されない
+      - name: Check release id
+        shell: bash
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          if [ -z "$RELEASE_ID" ]; then
+            echo "::error::release id from create-release is empty"
+            exit 1
+          fi
+
+      # GUI (winit / rfd) が Linux でリンクするライブラリ
+      - name: Install Linux GUI build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libgtk-3-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.platform }}
+
+      - name: Build (Linux / Windows)
+        if: runner.os != 'macOS'
+        run: cargo build --release -p db-tabula -p db-tabula-gui
+
+      # macOS は universal（arm64 + x86_64）。CLI は両ターゲットをビルドして lipo で結合、
+      # GUI は scripts/macos-bundle.sh が .app（universal）まで作る。
+      - name: Build (macOS universal)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release -p db-tabula --target "$t"
+          done
+          mkdir -p target/universal
+          lipo -create \
+            target/aarch64-apple-darwin/release/db-tabula \
+            target/x86_64-apple-darwin/release/db-tabula \
+            -output target/universal/db-tabula
+          scripts/macos-bundle.sh --channel direct --arch universal
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          P="${{ matrix.platform }}"
+          mkdir -p dist stage
+          case "$RUNNER_OS" in
+            Linux)
+              for pair in "cli:db-tabula" "gui:db-tabula-gui"; do
+                kind="${pair%%:*}"; bin="${pair#*:}"
+                rm -rf stage/*; cp "target/release/$bin" LICENSE.md stage/
+                tar -C stage -czf "dist/db-tabula-${kind}_${V}_${P}.tar.gz" .
+              done
+              ;;
+            macOS)
+              rm -rf stage/*; cp target/universal/db-tabula LICENSE.md stage/
+              tar -C stage -czf "dist/db-tabula-cli_${V}_${P}.tar.gz" .
+              APP=target/macos/db-tabula.app
+              cp LICENSE.md "$APP/Contents/Resources/LICENSE.md"
+              ditto -c -k --keepParent "$APP" "dist/db-tabula-gui_${V}_${P}.app.zip"
+              ;;
+            Windows)
+              for pair in "cli:db-tabula" "gui:db-tabula-gui"; do
+                kind="${pair%%:*}"; bin="${pair#*:}"
+                rm -rf stage/*; cp "target/release/$bin.exe" LICENSE.md stage/
+                (cd stage && 7z a -tzip -bd "../dist/db-tabula-${kind}_${V}_${P}.zip" . > /dev/null)
+              done
+              ;;
+          esac
+          ls -l dist
+
+      # draft Release はタグ名での参照が効かない場合があるため、ID 指定の API で添付する。
+      # 同名の添付が既にあれば先に削除する（再実行しても安全）。
+      - name: Upload to the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          for f in dist/*; do
+            name="$(basename "$f")"
+            case "$name" in
+              *.tar.gz) ctype="application/gzip" ;;
+              *)        ctype="application/zip" ;;
+            esac
+            old=$(gh api "$api/$RELEASE_ID/assets?per_page=100" --jq ".[] | select(.name == \"$name\") | .id")
+            if [ -n "$old" ]; then gh api -X DELETE "$api/assets/$old"; fi
+            gh api -X POST -H "Content-Type: $ctype" --input "$f" \
+              "https://uploads.github.com/$api/$RELEASE_ID/assets?name=$name" > /dev/null
+            echo "uploaded $name"
+          done
+
+  # 全 OS の添付が揃ってから SHA256SUMS.txt を作り、Release を公開する。
+  finalize:
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checksum the assets and publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          api="repos/$GITHUB_REPOSITORY/releases"
+          gh api "$api/$RELEASE_ID/assets?per_page=100" > assets.json
+
+          # 6 つの成果物が揃っていること
+          for expected in \
+            "db-tabula-cli_${V}_linux-x86_64.tar.gz" \
+            "db-tabula-cli_${V}_macos-universal.tar.gz" \
+            "db-tabula-cli_${V}_windows-x86_64.zip" \
+            "db-tabula-gui_${V}_linux-x86_64.tar.gz" \
+            "db-tabula-gui_${V}_macos-universal.app.zip" \
+            "db-tabula-gui_${V}_windows-x86_64.zip"; do
+            if ! jq -e --arg n "$expected" 'any(.[]; .name == $n)' assets.json > /dev/null; then
+              echo "::error::missing asset: $expected"
+              exit 1
+            fi
+          done
+
+          mkdir -p sums
+          jq -r '.[] | select(.name != "SHA256SUMS.txt") | "\(.id) \(.name)"' assets.json |
+            while read -r id name; do
+              gh api -H "Accept: application/octet-stream" "$api/assets/$id" > "sums/$name"
+            done
+          (cd sums && sha256sum -- * | LC_ALL=C sort -k2) > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          old=$(jq -r '.[] | select(.name == "SHA256SUMS.txt") | .id' assets.json)
+          if [ -n "$old" ]; then gh api -X DELETE "$api/assets/$old"; fi
+          gh api -X POST -H "Content-Type: text/plain" --input SHA256SUMS.txt \
+            "https://uploads.github.com/$api/$RELEASE_ID/assets?name=SHA256SUMS.txt" > /dev/null
+          gh api -X PATCH "$api/$RELEASE_ID" -F draft=false -f make_latest=true > /dev/null
+          echo "published: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"

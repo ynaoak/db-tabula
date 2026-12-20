@@ -1,0 +1,7 @@
+CREATE TABLE inventory (
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    sku VARCHAR(50) NOT NULL UNIQUE,
+    quantity INT NOT NULL DEFAULT 0,
+    reserved INT NOT NULL DEFAULT 0,
+    available INT GENERATED ALWAYS AS (quantity - reserved) VIRTUAL
+);

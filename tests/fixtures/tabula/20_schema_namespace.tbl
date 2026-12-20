@@ -1,0 +1,12 @@
+schema sales {
+  table regions {
+    id   int @pk @auto
+    name varchar(80)
+  }
+
+  table stores {
+    id        int @pk @auto
+    region_id int -> sales.regions.id
+    name      varchar(120)
+  }
+}

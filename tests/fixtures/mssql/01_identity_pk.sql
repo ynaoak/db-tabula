@@ -1,0 +1,5 @@
+CREATE TABLE users (
+    id INT IDENTITY(1,1) NOT NULL,
+    name NVARCHAR(100) NOT NULL,
+    CONSTRAINT pk_users PRIMARY KEY (id)
+);

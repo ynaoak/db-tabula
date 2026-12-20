@@ -1,0 +1,9 @@
+Table membership {
+  team_id int
+  user_id int
+  role varchar(50)
+
+  indexes {
+    (team_id, user_id) [pk]
+  }
+}

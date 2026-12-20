@@ -1,0 +1,60 @@
+[package]
+name = "core-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "WASM core for db-tabula — SQL parsing, IR, emit"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen       = "0.2"
+js-sys             = "0.3"
+serde              = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+serde_json         = "1"
+tsify-next         = { version = "0.5", features = ["js"] }
+sqlparser          = "0.55"
+# SQL pretty-printing, shared by the CLI, the desktop GUI and the browser.
+# Pure Rust with no I/O, so it builds for wasm32 unchanged — which is the
+# reason this lives here rather than in the CLI, where it used to.
+sqlformat          = "0.5.0"
+console_error_panic_hook = { version = "0.1", optional = true }
+
+[features]
+default = ["console_error_panic_hook"]
+
+[dev-dependencies]
+wasm-bindgen-test = "0.3"
+
+# NOTE: profiles are only honored at the workspace root — the size-oriented
+# release settings for the WASM binary live in /Cargo.toml under
+# `[profile.release.package.core-wasm]` (see CLAUDE.md §10, WASM binary size).
+
+# Run `wasm-opt -Oz` as wasm-pack's post-build step (CI has binaryen; the
+# sandbox proxy may block the binaryen download, in which case wasm-pack falls
+# back to the unoptimised-but-still-profiled binary).
+#
+# The `--enable-*` flags are not optional extras: since Rust 1.82, the
+# `wasm32-unknown-unknown` target emits these WASM proposals by default, and
+# rustc does not leave a `target_features` custom section for binaryen to
+# auto-detect them from. Without the flags, wasm-opt validates the module
+# against the MVP feature set, rejects the ~2000 `memory.copy`/`memory.fill`
+# instructions rustc emitted, and fails the build with
+# "Bulk memory operations require bulk memory [--enable-bulk-memory]".
+#
+# These flags do not change what the binary requires of a browser — rustc has
+# already emitted the instructions either way. They only tell wasm-opt which
+# proposals it is allowed to see, so omitting them costs the `-Oz` pass
+# entirely (~19% of the binary) rather than buying any extra compatibility.
+# All six are baseline in Chrome 96+ / Firefox 79+ / Safari 15+.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = [
+    '-Oz',
+    '--enable-bulk-memory',
+    '--enable-nontrapping-float-to-int',
+    '--enable-sign-ext',
+    '--enable-mutable-globals',
+    '--enable-reference-types',
+    '--enable-multivalue',
+]

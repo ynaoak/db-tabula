@@ -1,0 +1,6 @@
+Table events {
+  id bigint [pk, increment]
+  kind varchar(64) [not null]
+  payload json
+  metadata json
+}

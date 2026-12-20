@@ -1,0 +1,7 @@
+Table products {
+  id int [pk, increment]
+  name varchar(255) [not null]
+  description text
+  price decimal(10,2)
+  in_stock boolean [not null, default: true]
+}

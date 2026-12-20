@@ -1,0 +1,6 @@
+Table audit_log {
+  id bigint [pk, increment]
+  occurred_at timestamptz [not null]
+  recorded_on date
+  recorded_time time
+}

@@ -1,0 +1,11 @@
+Table users {
+  id int [pk, increment]
+  name varchar(100)
+}
+
+Table orders {
+  id int [pk, increment]
+  user_id int [not null]
+}
+
+Ref: orders.user_id > users.id

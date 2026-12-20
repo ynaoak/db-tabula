@@ -1,0 +1,32 @@
+Enum order_state {
+  pending
+  paid
+  shipped
+  cancelled
+}
+
+Table customers {
+  id int [pk, increment]
+  email varchar(255) [not null, unique]
+}
+
+Table orders {
+  id bigint [pk, increment]
+  customer_id int [not null]
+  state order_state [not null, default: 'pending']
+  total decimal(12,2) [not null]
+}
+
+Table order_items {
+  order_id bigint [not null]
+  line_no int [not null]
+  sku varchar(64) [not null]
+  qty int [not null, default: 1]
+
+  indexes {
+    (order_id, line_no) [pk]
+  }
+}
+
+Ref: orders.customer_id > customers.id
+Ref: order_items.order_id > orders.id [delete: cascade]
