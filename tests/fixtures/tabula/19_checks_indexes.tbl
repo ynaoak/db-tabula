@@ -1,0 +1,8 @@
+table line_items {
+  id    bigint @pk @auto
+  sku   varchar(64)
+  qty   int
+  index (sku)
+  index (sku) where "qty > 0"
+  check "qty >= 0"
+}

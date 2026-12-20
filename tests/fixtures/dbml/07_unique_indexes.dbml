@@ -1,0 +1,10 @@
+Table employees {
+  id int [pk, increment]
+  email varchar(255) [not null]
+  ssn varchar(11)
+
+  indexes {
+    email [unique, name: 'idx_emp_email']
+    ssn [unique]
+  }
+}

@@ -1,0 +1,10 @@
+Enum account_status {
+  active
+  suspended
+  closed
+}
+
+Table accounts {
+  id int [pk, increment]
+  status account_status [not null]
+}

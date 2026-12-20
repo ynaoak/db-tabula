@@ -1,0 +1,141 @@
+# db-tabula configuration.
+#
+# `[source]` and `[sink]` each select a backend with `type`:
+#   bigquery | spanner | postgres | mysql | sqlserver | sqlite | d1
+# (BigQuery is source-only — it has no UPSERT target.)
+#
+# Google Cloud backends (bigquery, spanner) use Application Default
+# Credentials — set one of:
+#   - GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
+#   - `gcloud auth application-default login`
+#   - the GCE/Cloud Run metadata server (when running on GCP)
+# SQL backends (postgres, mysql, sqlserver) authenticate via the connection URL.
+# SQLite is a local file with no credentials at all: it takes `path` instead of
+# `url`, and the file must already exist (db-tabula will not create one).
+# Cloudflare D1 (SQLite over Cloudflare's HTTP API) takes `account_id` and
+# `database_id` (the UUID `wrangler d1 list` prints) plus an API token with the
+# D1 Read permission (D1 Edit to write): `api_token`, or — when omitted —
+# $CLOUDFLARE_API_TOKEN.
+#
+# Environment variables are expanded across this whole file (including
+# comments): `${VAR}`, `$VAR`, or `${VAR:-default}`. Use `$$` for a literal `$`
+# (`$1`/`$2` are left untouched, so SQL placeholders survive). e.g.
+#   url = "postgres://app:${DB_PASSWORD:-changeme}@db.internal:5432/warehouse"
+
+# ---- Source: where rows are read from -------------------------------------
+[source]
+type = "bigquery"
+# Project used to run and bill the query.
+project_id = "my-source-project"
+# Query whose result set is the data to sync. Column names should match the
+# target table's columns (matching is case-insensitive).
+query = """
+SELECT id, name, score, updated_at
+FROM `my-source-project.analytics.users`
+"""
+# Optional: query location (region). Omit to let BigQuery decide.
+# location = "asia-northeast1"
+# Optional: result page size (default 10000).
+# page_size = 10000
+
+# A PostgreSQL source instead would look like:
+# [source]
+# type = "postgres"
+# url = "postgres://user:password@localhost:5432/analytics"
+# query = "SELECT id, name, score, updated_at FROM users"
+
+# A SQL Server source (url is an ADO connection string):
+# [source]
+# type = "sqlserver"
+# url = "Server=tcp:localhost,1433;Database=analytics;User Id=sa;Password=Passw0rd"
+# query = "SELECT id, name, score, updated_at FROM users"
+#
+# For a self-signed dev server *only* (never in production), skip certificate
+# validation by adding `;TrustServerCertificate=true` to the url above:
+# url = "Server=tcp:localhost,1433;Database=analytics;User Id=sa;Password=Passw0rd;TrustServerCertificate=true"
+
+# A SQLite source (a local file — `path`, not `url`):
+# [source]
+# type = "sqlite"
+# path = "./data/analytics.db"
+# query = "SELECT id, name, score, updated_at FROM users"
+
+# A Cloudflare D1 source (token from $CLOUDFLARE_API_TOKEN when api_token is omitted):
+# [source]
+# type = "d1"
+# account_id = "0123456789abcdef0123456789abcdef"
+# database_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+# query = "SELECT id, name, score, updated_at FROM users"
+
+# ---- Sink: where rows are written (UPSERTed) ------------------------------
+[sink]
+type = "spanner"
+project_id = "my-target-project"
+instance = "my-instance"
+database = "my-database"
+# Target table. Its schema and primary key are read from INFORMATION_SCHEMA,
+# and rows are written with insertOrUpdate (UPSERT) keyed on that primary key.
+table = "Users"
+
+# A MySQL sink instead would look like:
+# [sink]
+# type = "mysql"
+# url = "mysql://user:password@localhost:3306/warehouse"
+# table = "users"
+
+# A SQL Server sink (url is an ADO connection string):
+# [sink]
+# type = "sqlserver"
+# url = "Server=tcp:localhost,1433;Database=warehouse;User Id=sa;Password=Passw0rd"
+# table = "users"
+#
+# For a self-signed dev server *only* (never in production), skip certificate
+# validation by adding `;TrustServerCertificate=true` to the url above:
+# url = "Server=tcp:localhost,1433;Database=warehouse;User Id=sa;Password=Passw0rd;TrustServerCertificate=true"
+
+# A SQLite sink (a local file — `path`, not `url`):
+# [sink]
+# type = "sqlite"
+# path = "./data/warehouse.db"
+# table = "users"
+
+# A Cloudflare D1 sink:
+# [sink]
+# type = "d1"
+# account_id = "0123456789abcdef0123456789abcdef"
+# database_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+# table = "users"
+
+[sync]
+# Rows per commit/batch. For Spanner, keep batch_size * (#columns) under the
+# per-commit mutation limit (~80000). Default 500.
+batch_size = 500
+# Delete rows present in the target but absent from the source result set.
+# Off by default; can also be enabled per-run with `--prune`.
+prune = false
+
+# Optional desired table design — the "DB design" expressed as data.
+# Used by `db-tabula migrate` to plan/apply DDL (CREATE TABLE for a missing
+# table, ALTER TABLE ADD COLUMN for new columns; type/key changes are reported
+# as warnings rather than applied). Types are written in Spanner syntax and
+# rendered into the sink dialect. `table` defaults to the sink table.
+[schema]
+# table = "Users"
+primary_key = ["id"]
+
+[[schema.column]]
+name = "id"
+type = "INT64"
+nullable = false
+
+[[schema.column]]
+name = "name"
+type = "STRING(MAX)"
+
+[[schema.column]]
+name = "score"
+type = "FLOAT64"
+
+[[schema.column]]
+name = "updated_at"
+type = "TIMESTAMP"

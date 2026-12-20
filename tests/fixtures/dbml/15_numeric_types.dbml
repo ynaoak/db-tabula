@@ -1,0 +1,8 @@
+Table measurements {
+  id int [pk, increment]
+  small_val smallint
+  big_val bigint
+  ratio float
+  precise double
+  amount decimal(18,6)
+}

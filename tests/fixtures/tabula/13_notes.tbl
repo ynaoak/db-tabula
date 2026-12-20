@@ -1,0 +1,5 @@
+table accounts {
+  id      int @pk @auto
+  balance decimal(14,2) @note "minor units"
+  @note "Customer financial accounts"
+}

@@ -1,0 +1,57 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    /* Crisper text on the dark studio canvas. */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Selection uses the brand accent (DESIGN.md: one signal blue). */
+  ::selection {
+    background-color: rgb(14 165 233 / 0.3);
+  }
+
+  /* Consistent keyboard-focus ring on native controls (DESIGN.md: focus is
+     conveyed by the accent, never a drop shadow). Mouse focus stays quiet. */
+  a:focus-visible,
+  button:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  input:focus-visible,
+  [tabindex]:focus-visible {
+    /* biome-ignore lint/correctness/noUnknownFunction: theme() is Tailwind's,
+       resolved at build time by the PostCSS plugin. */
+    outline: 2px solid theme("colors.brand.500");
+    outline-offset: 2px;
+  }
+
+  /* Custom scrollbar for dark theme */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-gray-900;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-gray-600 rounded-full;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-gray-500;
+  }
+}

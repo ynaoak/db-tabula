@@ -1,0 +1,7 @@
+Table categories {
+  id int [pk, increment]
+  name varchar(100) [not null]
+  parent_id int
+}
+
+Ref: categories.parent_id > categories.id [delete: set null]

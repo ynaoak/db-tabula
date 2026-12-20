@@ -1,0 +1,16 @@
+Project shop {
+  database_type: 'PostgreSQL'
+}
+
+Table sales.regions {
+  id int [pk, increment]
+  name varchar(80) [not null]
+}
+
+Table sales.stores {
+  id int [pk, increment]
+  region_id int [not null]
+  name varchar(120) [not null]
+}
+
+Ref: sales.stores.region_id > sales.regions.id

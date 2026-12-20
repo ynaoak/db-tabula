@@ -1,0 +1,6 @@
+table employees {
+  id    int @pk @auto
+  email varchar(255) @unique
+  ssn   varchar(11)?
+  unique (ssn)
+}

@@ -1,0 +1,10 @@
+Table customers {
+  id int [pk, increment]
+}
+
+Table invoices {
+  id int [pk, increment]
+  customer_id int [not null]
+}
+
+Ref: invoices.customer_id > customers.id [delete: cascade, update: restrict]

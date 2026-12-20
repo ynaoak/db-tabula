@@ -1,0 +1,6 @@
+CREATE TABLE settings (
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    is_public BOOLEAN NOT NULL DEFAULT TRUE,
+    config JSON
+);

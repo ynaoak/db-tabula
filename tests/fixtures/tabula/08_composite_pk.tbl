@@ -1,0 +1,6 @@
+table membership {
+  team_id int
+  user_id int
+  role    varchar(50)
+  pk (team_id, user_id)
+}

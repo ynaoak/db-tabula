@@ -1,0 +1,6 @@
+CREATE TABLE products (
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    price DECIMAL(10, 2) NOT NULL,
+    weight FLOAT NOT NULL,
+    rating DOUBLE NOT NULL
+);

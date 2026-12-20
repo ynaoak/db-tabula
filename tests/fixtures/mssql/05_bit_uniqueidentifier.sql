@@ -1,0 +1,7 @@
+CREATE TABLE features (
+    id UNIQUEIDENTIFIER NOT NULL DEFAULT NEWID(),
+    name NVARCHAR(100) NOT NULL,
+    is_enabled BIT NOT NULL DEFAULT 1,
+    is_beta BIT NOT NULL DEFAULT 0,
+    CONSTRAINT pk_features PRIMARY KEY (id)
+);

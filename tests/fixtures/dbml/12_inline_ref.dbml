@@ -1,0 +1,10 @@
+Table authors {
+  id int [pk, increment]
+  name varchar(120) [not null]
+}
+
+Table books {
+  id int [pk, increment]
+  author_id int [ref: > authors.id, not null]
+  title varchar(255)
+}

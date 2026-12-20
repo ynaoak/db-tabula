@@ -1,0 +1,5 @@
+Table accounts {
+  id int [pk, increment]
+  balance decimal(14,2) [not null, note: 'stored in minor units']
+  Note: 'Customer financial accounts'
+}

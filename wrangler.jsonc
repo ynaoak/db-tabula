@@ -1,0 +1,49 @@
+{
+  "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
+  // Matches the existing Cloudflare Workers project ("Workers & Pages" →
+  // db-tabula) this repo already deploys to.
+  "name": "db-tabula",
+  "compatibility_date": "2026-07-20",
+  // The site is served from its own domain. `custom_domain` (rather than a
+  // zone route pattern) is the right shape for a whole hostname pointed at one
+  // Worker: Cloudflare manages the DNS record and certificate for it.
+  //
+  // Requires `ynaoak.dev` to be a zone on the same Cloudflare account — a
+  // deploy fails here rather than silently skipping if it is not.
+  "routes": [
+    {
+      "pattern": "db-tabula.ynaoak.dev",
+      "custom_domain": true
+    }
+  ],
+  // With a real domain, also answering on db-tabula.<subdomain>.workers.dev
+  // would publish the same site at a second address — duplicate content, and a
+  // URL that outlives any future move. Turning it off leaves exactly one
+  // production address.
+  "workers_dev": false,
+  // ...but preview URLs default to whatever `workers_dev` is, and those are how
+  // pull requests get a branch preview. They are stated explicitly so the line
+  // above cannot silently switch them off.
+  "preview_urls": true,
+  // The site is a static single-page app served straight out of apps/web's
+  // Vite build via Workers Static Assets. The one piece of Worker logic is the
+  // remote MCP endpoint (`/mcp`, see docs/mcp.md): `run_worker_first` below
+  // sends only those paths to this script, so every other request is served
+  // from assets exactly as in assets-only mode, without invoking it.
+  "main": "./apps/mcp-worker/src/index.ts",
+  "assets": {
+    "directory": "./apps/web/dist",
+    // Lets the script hand anything else back to the assets (a safety net —
+    // with the route list below, nothing else should reach it).
+    "binding": "ASSETS",
+    // apps/web uses client-side routing (react-router-dom, see App.tsx /
+    // main.tsx) — unmatched paths must fall back to index.html rather than
+    // 404ing, or a hard refresh on any non-root route breaks.
+    "not_found_handling": "single-page-application",
+    // An explicit list (rather than `true`) keeps static assets off the
+    // script entirely. It also opts out of the `Sec-Fetch-Mode: navigate`
+    // heuristic, which only ever decided between script and SPA fallback —
+    // with this list, unmatched non-/mcp paths always get index.html.
+    "run_worker_first": ["/mcp", "/mcp/*"]
+  }
+}

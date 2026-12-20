@@ -1,0 +1,51 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      // apps/web emits dist/. The `.next/**` glob is inherited boilerplate and
+      // matches nothing here; `pkg/**` is the WASM core, which turbo does not
+      // build (scripts/build-wasm.sh does) but may see as an input.
+      "outputs": ["dist/**", "pkg/**", ".next/**"]
+    },
+
+    // These two are consumed as source — their package.json `main`/`types`
+    // point straight at src/index.ts — so their `build` is `tsc --noEmit`, a
+    // typecheck that deliberately emits nothing. Without saying so, turbo
+    // matches them against the globs above, finds nothing, and warns on every
+    // run that the outputs key looks wrong. It does not: there is no output.
+    // Declaring it empty keeps the task cached on its inputs and silences a
+    // warning that would otherwise train everyone to ignore turbo's output.
+    "@db-tabula/shared-types#build": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "@db-tabula/core-bindings#build": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    // The MCP Worker is bundled by wrangler at deploy time; its `build` is a
+    // typecheck only, like the two above.
+    "@db-tabula/mcp-worker#build": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+
+    "build:dev": {
+      "dependsOn": ["^build:dev"],
+      "outputs": ["pkg/**"]
+    },
+    "dev": {
+      "dependsOn": ["^build"],
+      "persistent": true,
+      "cache": false
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "clean": {
+      "cache": false
+    }
+  }
+}

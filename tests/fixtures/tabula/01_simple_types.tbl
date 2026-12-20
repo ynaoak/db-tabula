@@ -1,0 +1,7 @@
+table products {
+  id          int    @pk @auto
+  name        varchar(255)
+  description text?
+  price       decimal(10,2)
+  in_stock    bool   = true
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The three real routes in apps/web/src/App.tsx. Everything else redirects to
+  `/`, so there is nothing else worth listing.
+
+  No <lastmod>: a hand-maintained date is wrong the moment someone edits a page
+  and forgets it, and a wrong lastmod is worse than none.
+-->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://db-tabula.ynaoak.dev/</loc>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://db-tabula.ynaoak.dev/docs</loc>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://db-tabula.ynaoak.dev/app</loc>
+    <priority>0.8</priority>
+  </url>
+</urlset>

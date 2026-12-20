@@ -1,0 +1,6 @@
+Table settings {
+  id int [pk, increment]
+  theme varchar(20) [not null, default: 'light']
+  max_items int [default: 50]
+  enabled boolean [default: false]
+}

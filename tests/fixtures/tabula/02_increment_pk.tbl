@@ -1,0 +1,5 @@
+table users {
+  id         bigint @pk @auto
+  email      varchar(320) @unique
+  created_at timestamp
+}

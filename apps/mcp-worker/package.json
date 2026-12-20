@@ -1,0 +1,19 @@
+{
+  "name": "@db-tabula/mcp-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Remote MCP endpoint (Streamable HTTP) for db-tabula, run by the site's Cloudflare Worker",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@db-tabula/core-wasm": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

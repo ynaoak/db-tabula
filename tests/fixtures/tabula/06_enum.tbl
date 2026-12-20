@@ -1,0 +1,6 @@
+enum account_status { active, suspended, closed }
+
+table accounts {
+  id     int @pk @auto
+  status account_status
+}

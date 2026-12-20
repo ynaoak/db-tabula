@@ -1,0 +1,6 @@
+table settings {
+  id        int @pk @auto
+  theme     varchar(20) = 'light'
+  max_items int = 50
+  enabled   bool = false
+}

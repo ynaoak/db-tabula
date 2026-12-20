@@ -1,0 +1,8 @@
+table customers {
+  id int @pk @auto
+}
+
+table invoices {
+  id          int @pk @auto
+  customer_id int -> customers.id @cascade @on_update(restrict)
+}

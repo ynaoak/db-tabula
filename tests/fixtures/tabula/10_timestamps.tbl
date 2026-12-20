@@ -1,0 +1,6 @@
+table audit_log {
+  id          bigint @pk @auto
+  occurred_at timestamptz
+  recorded_on date?
+  recorded_at time?
+}

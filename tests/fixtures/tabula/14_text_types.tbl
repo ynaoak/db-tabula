@@ -1,0 +1,6 @@
+table documents {
+  id      int @pk @auto
+  title   varchar(200)
+  summary varchar(1000)?
+  body    text?
+}

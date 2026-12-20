@@ -1,0 +1,27 @@
+# Root Cargo workspace — the three Rust crates share one target dir and one
+# Cargo.lock. (`apps/web` is a pnpm package, not a cargo member.)
+[workspace]
+members = ["apps/cli", "apps/desktop", "packages/core-wasm"]
+resolver = "2"
+
+# iced's software renderer (the fallback when no GPU adapter exists) ships a
+# canvas clipping bug in 0.14.0 that hides all diagram geometry: clip bounds
+# are transformed by the canvas position twice. The vendored copy backports
+# the upstream fix (iced-rs/iced 76b32d49); see
+# apps/desktop/vendor/iced_tiny_skia/README.md. `[patch.crates-io]` is only
+# honored at the workspace root, so the patch lives here rather than in
+# apps/desktop/Cargo.toml.
+[patch.crates-io]
+iced_tiny_skia = { path = "apps/desktop/vendor/iced_tiny_skia" }
+
+# Optimise the WASM binary for size — it ships to the browser (see CLAUDE.md
+# §10, WASM binary size). Profiles are only honored at the workspace root, so
+# this lives here instead of packages/core-wasm/Cargo.toml. Per-package
+# overrides cannot set `lto`/`panic` (workspace-global only); those two knobs
+# from the pre-workspace manifest are intentionally not applied globally to
+# avoid changing the native cli/desktop release binaries — the `wasm-opt -Oz`
+# post-build step (core-wasm's wasm-pack metadata) recovers most of the size.
+[profile.release.package.core-wasm]
+opt-level = "s"
+codegen-units = 1
+strip = true

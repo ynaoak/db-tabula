@@ -1,0 +1,9 @@
+packages:
+  - 'apps/*'
+  - 'packages/core-bindings'
+  - 'packages/shared-types'
+  - 'packages/core-wasm/pkg'
+
+onlyBuiltDependencies:
+  - '@biomejs/biome'
+  - esbuild
