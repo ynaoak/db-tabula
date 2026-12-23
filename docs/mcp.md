@@ -227,7 +227,7 @@ WASM は Wrangler の既定ルールで `.wasm` を `WebAssembly.Module` とし�
 wasm-bindgen の `initSync({ module })` で初期化する(ブラウザ版の既定初期化は URL から
 `fetch` するため Workers では使えない)。commit 済みの `packages/core-wasm/pkg/` を
 そのまま使うので、Rust 側を変えたら `pnpm build:wasm` して `pkg/` も commit すること
-([deploy-cloudflare-workers.md](deploy-cloudflare-workers.md) 参照)。
+(CI の `wasm core · up to date` が `pkg/` とソースの不一致を検出する)。
 
 ### プレビューデプロイ
 
