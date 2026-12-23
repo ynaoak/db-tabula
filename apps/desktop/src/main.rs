@@ -217,11 +217,16 @@ fn main() -> iced::Result {
 /// when every one of these holds: the channel allows checking at all (never a
 /// store build), the user has not switched it off, and a check is actually
 /// due. Nothing is awaited — the window is already up while the request runs.
+///
+/// The saved connections are read at once, which also encrypts the passwords
+/// of a file from an earlier version.
 fn boot() -> (App, Task<Message>) {
-    let app = App::default();
+    let mut app = App::default();
+    let load = app.connections.refresh().map(Message::Connections);
     #[cfg(debug_assertions)]
     if std::env::var("DB_TABULA_GUI_DEMO_LOG").is_ok_and(|v| v == "1") {
-        return (app, Task::done(Message::NavTo(View::Analyze)));
+        let analyze = Task::done(Message::NavTo(View::Analyze));
+        return (app, Task::batch([load, analyze]));
     }
     let due = channel::Channel::current().auto_check_available()
         && app.update_auto
@@ -231,7 +236,7 @@ fn boot() -> (App, Task<Message>) {
     } else {
         Task::none()
     };
-    (app, task)
+    (app, Task::batch([load, task]))
 }
 
 /// Side length of the embedded window icon, in pixels. 64 covers HiDPI title
@@ -284,7 +289,7 @@ impl App {
                 // change made via the CLI in the meantime) — a no-op while
                 // the form is open, so an in-progress edit is never clobbered.
                 if view == View::Connections {
-                    self.connections.refresh();
+                    return self.connections.refresh().map(Message::Connections);
                 }
                 Task::none()
             }
@@ -399,9 +404,7 @@ impl App {
                 // The store changed (add/edit/remove) — reload the Database
                 // view's connection-picker cache so it doesn't go stale.
                 if effect == connections::Effect::StoreChanged {
-                    self.database.saved_conns = db_tabula::conn::load()
-                        .map(|store| store.into_keys().collect())
-                        .unwrap_or_default();
+                    self.database.saved_conns = self.connections.store.keys().cloned().collect();
                     // Connections are cached and reused across operations, so
                     // an edited or deleted profile must not keep being served
                     // from the credentials, host or tunnel it had before.

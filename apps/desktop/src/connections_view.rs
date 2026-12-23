@@ -57,14 +57,23 @@ fn list_view<'a>(c: &'a Connections, s: &'a Strings) -> Element<'a, Message> {
         );
     }
 
-    let body: Element<'_, Message> = if c.store.is_empty() {
-        container(
-            text(cs.empty_state)
+    if let Some(why) = &c.not_encrypted {
+        col = col.push(
+            text((cs.not_encrypted)(why))
                 .size(theme::SIZE_BODY)
-                .style(theme::dim_text),
-        )
-        .center(Length::Fill)
-        .into()
+                .style(theme::warning_text),
+        );
+    }
+
+    let body: Element<'_, Message> = if c.store.is_empty() {
+        let message = if c.loading {
+            cs.loading
+        } else {
+            cs.empty_state
+        };
+        container(text(message).size(theme::SIZE_BODY).style(theme::dim_text))
+            .center(Length::Fill)
+            .into()
     } else {
         scrollable(grouped_list(c, s)).height(Length::Fill).into()
     };
@@ -230,6 +239,13 @@ fn form_view<'a>(form: &'a ConnForm, s: &'a Strings) -> Element<'a, Message> {
     );
 
     let mut fields = column![name_row, kind_row].spacing(theme::SPACE_SM);
+    if form.unreadable {
+        fields = fields.push(
+            text(cs.password_unreadable)
+                .size(theme::SIZE_BODY)
+                .style(theme::warning_text),
+        );
+    }
     fields = fields.push(backend_fields(form, cs));
     fields = fields.push(labeled_row(
         cs.label_group,

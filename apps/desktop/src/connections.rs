@@ -7,12 +7,14 @@
 //! The widget tree lives in `connections_view.rs`, split out the same way
 //! `database.rs`/`database_view.rs` are.
 //!
-//! Every mutation (add/edit/remove) goes through `db_tabula::conn::save`
-//! directly — the same 0600-permission TOML store the CLI uses — so this
-//! view and the CLI's `conn add`/`conn test`/`conn rm` are two front ends to
-//! one on-disk truth. Saving/removing here doesn't automatically refresh the
-//! Database view's connection picker cache; `main.rs` does that by matching
-//! on [`Effect::StoreChanged`] and reloading `Database::saved_conns`.
+//! Every mutation (add/edit/remove) goes through `db_tabula::conn::save` —
+//! the same 0600-permission TOML store the CLI uses, passwords encrypted — so
+//! this view and the CLI's `conn add`/`conn test`/`conn rm` are two front ends
+//! to one on-disk truth. That may block on the OS asking the user to unlock the
+//! encryption key, so it always runs as a task, through `db_ops`.
+//! Saving/removing here doesn't automatically refresh the Database view's
+//! connection picker cache; `main.rs` does that by matching on
+//! [`Effect::StoreChanged`] and reloading `Database::saved_conns`.
 
 use std::collections::BTreeMap;
 
@@ -23,16 +25,20 @@ use db_tabula::ssh_tunnel::{SshAuth, SshHop, SshTunnelConfig};
 
 use crate::db_ops;
 use crate::i18n::{ConnectionsStrings, Strings};
-use crate::redact::redact_secrets;
 
 /// Messages produced by the Connections view.
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// The store was read from disk: it, and why its passwords are not
+    /// encrypted, if they are not.
+    Loaded(StoreResult),
     AddNew,
     EditRequest(String),
     RemoveRequest(String),
     RemoveConfirm,
     RemoveCancel,
+    /// The named connection was removed from disk, or could not be.
+    Removed(String, StoreResult),
     /// Test an already-saved connection (a list row's Test button).
     Test(String),
     /// A list-row test finished, tagged with the connection name it tested.
@@ -74,6 +80,39 @@ pub enum Message {
     /// Works whether or not Test was run first — testing is encouraged, not
     /// required.
     FormSave,
+    /// The named connection was written to disk, or could not be.
+    FormSaved {
+        name: String,
+        is_new: bool,
+        result: StoreResult,
+    },
+}
+
+/// The store as it is on disk now, and why its passwords are not encrypted, if
+/// they are not.
+pub type StoreResult = Result<(conn::Store, Option<String>), String>;
+
+/// Stands for a saved password that cannot be read, in the one field that shows
+/// a password together with other things.
+const MASK: &str = "********";
+
+/// What the form shows for a saved secret, and what it keeps aside: a secret
+/// that cannot be read is not the password, so its field starts out empty.
+fn editable(secret: &str) -> (String, String) {
+    if conn::is_unreadable(secret) {
+        (String::new(), secret.to_string())
+    } else {
+        (secret.to_string(), String::new())
+    }
+}
+
+/// The secret to save: what the user entered, or else what was kept aside.
+fn or_kept<'a>(entered: &'a str, kept: &'a str) -> &'a str {
+    if entered.is_empty() {
+        kept
+    } else {
+        entered
+    }
 }
 
 /// What the parent `App` should do after a Connections update, beyond the
@@ -225,6 +264,9 @@ pub struct HopForm {
     pub(crate) key_path: String,
     pub(crate) passphrase: String,
     pub(crate) password: String,
+    /// See [`editable`].
+    kept_passphrase: String,
+    kept_password: String,
 }
 
 impl Default for HopForm {
@@ -237,6 +279,8 @@ impl Default for HopForm {
             key_path: String::new(),
             passphrase: String::new(),
             password: String::new(),
+            kept_passphrase: String::new(),
+            kept_password: String::new(),
         }
     }
 }
@@ -257,6 +301,8 @@ impl HopForm {
                 password.clone(),
             ),
         };
+        let (passphrase, kept_passphrase) = editable(&passphrase);
+        let (password, kept_password) = editable(&password);
         HopForm {
             host: hop.host.clone(),
             port: hop.port.to_string(),
@@ -265,6 +311,8 @@ impl HopForm {
             key_path,
             passphrase,
             password,
+            kept_passphrase,
+            kept_password,
         }
     }
 }
@@ -306,6 +354,13 @@ pub struct ConnForm {
     /// apart from `password` so switching the kind never turns a database
     /// password into a saved API token.
     pub(crate) api_token: String,
+    /// See [`editable`].
+    kept_password: String,
+    kept_api_token: String,
+    /// The part of `url` that [`MASK`] stands for; empty if none.
+    kept_url: String,
+    /// A saved secret could not be read, and the form says so.
+    pub(crate) unreadable: bool,
     pub(crate) group: String,
     pub(crate) ssh_enabled: bool,
     /// Always non-empty while `ssh_enabled` is true (kept populated even
@@ -318,6 +373,8 @@ pub struct ConnForm {
     /// to a connection (`conn add --schema-file`, read by `drift`), and an
     /// edit made here must not silently unbind it.
     schema_file: Option<std::path::PathBuf>,
+    /// Being written to disk. A second Save has to wait.
+    saving: bool,
     pub(crate) testing: bool,
     pub(crate) test_result: Option<TestOutcome>,
     /// Abort handle for the in-flight test's task; `None` unless `testing`.
@@ -342,11 +399,16 @@ impl ConnForm {
             database: String::new(),
             account_id: String::new(),
             api_token: String::new(),
+            kept_password: String::new(),
+            kept_api_token: String::new(),
+            kept_url: String::new(),
+            unreadable: false,
             group: String::new(),
             ssh_enabled: false,
             hops: vec![HopForm::default()],
             sql_files: Vec::new(),
             schema_file: None,
+            saving: false,
             testing: false,
             test_result: None,
             test_abort: None,
@@ -356,6 +418,7 @@ impl ConnForm {
     fn from_saved(name: &str, saved: &SavedConnection) -> ConnForm {
         let kind = BackendKind::from_connection(&saved.profile);
         let mut url = String::new();
+        let mut kept_url = String::new();
         let mut path = String::new();
         let mut host = String::new();
         let mut port = String::new();
@@ -384,7 +447,10 @@ impl ConnForm {
                     database = parts.database;
                 }
             }
-            Connection::Sqlserver { url: u } => url = u.clone(),
+            Connection::Sqlserver { url: u } => {
+                (url, kept_url) =
+                    conn::mask_unreadable_ado(u, MASK).unwrap_or((u.clone(), String::new()));
+            }
             Connection::Sqlite { path: p } => path = p.clone(),
             Connection::Bigquery {
                 project_id: p,
@@ -416,6 +482,8 @@ impl ConnForm {
             Some(cfg) => (true, cfg.hops.iter().map(HopForm::from_hop).collect()),
             None => (false, vec![HopForm::default()]),
         };
+        let (password, kept_password) = editable(&password);
+        let (api_token, kept_api_token) = editable(&api_token);
         ConnForm {
             editing: Some(name.to_string()),
             name: name.to_string(),
@@ -432,11 +500,16 @@ impl ConnForm {
             database,
             account_id,
             api_token,
+            kept_password,
+            kept_api_token,
+            kept_url,
+            unreadable: saved.is_unreadable(),
             group: saved.group.clone().unwrap_or_default(),
             ssh_enabled,
             hops,
             sql_files: saved.sql_files.clone(),
             schema_file: saved.schema_file.clone(),
+            saving: false,
             testing: false,
             test_result: None,
             test_abort: None,
@@ -476,7 +549,7 @@ impl ConnForm {
                     host,
                     port,
                     self.user.trim(),
-                    &self.password,
+                    or_kept(&self.password, &self.kept_password),
                     self.database.trim(),
                 )
                 // `set_host`/`set_username`/`set_password` can only fail on
@@ -497,7 +570,10 @@ impl ConnForm {
                     return Err(FormError::UrlRequired);
                 }
                 Connection::Sqlserver {
-                    url: url.to_string(),
+                    url: match self.kept_url.as_str() {
+                        "" => url.to_string(),
+                        kept => url.replace(MASK, kept),
+                    },
                 }
             }
             BackendKind::Sqlite => {
@@ -548,7 +624,7 @@ impl ConnForm {
                 if database_id.is_empty() {
                     return Err(FormError::DatabaseRequired);
                 }
-                let token = self.api_token.trim();
+                let token = or_kept(self.api_token.trim(), &self.kept_api_token);
                 Connection::D1 {
                     account_id: account_id.to_string(),
                     database_id: database_id.to_string(),
@@ -583,17 +659,19 @@ impl ConnForm {
                         if path.is_empty() {
                             return Err(FormError::HopAuthIncomplete(n));
                         }
+                        let passphrase = or_kept(&h.passphrase, &h.kept_passphrase);
                         SshAuth::KeyFile {
                             path: path.into(),
-                            passphrase: (!h.passphrase.is_empty()).then(|| h.passphrase.clone()),
+                            passphrase: (!passphrase.is_empty()).then(|| passphrase.to_string()),
                         }
                     }
                     AuthKind::Password => {
-                        if h.password.is_empty() {
+                        let password = or_kept(&h.password, &h.kept_password);
+                        if password.is_empty() {
                             return Err(FormError::HopAuthIncomplete(n));
                         }
                         SshAuth::Password {
-                            password: h.password.clone(),
+                            password: password.to_string(),
                         }
                     }
                 };
@@ -647,6 +725,11 @@ pub enum Mode {
 /// State for the Connections view.
 pub struct Connections {
     pub(crate) store: conn::Store,
+    /// The store is being read, possibly for as long as the OS asks the user
+    /// to unlock the encryption key.
+    pub(crate) loading: bool,
+    /// Why the saved passwords are not encrypted, if they are not.
+    pub(crate) not_encrypted: Option<String>,
     pub(crate) mode: Mode,
     remove_pending: Option<String>,
     status: String,
@@ -663,7 +746,9 @@ pub struct Connections {
 impl Default for Connections {
     fn default() -> Self {
         Connections {
-            store: conn::load().unwrap_or_default(),
+            store: conn::Store::new(),
+            loading: false,
+            not_encrypted: None,
             mode: Mode::List,
             remove_pending: None,
             status: String::new(),
@@ -682,7 +767,9 @@ impl Connections {
 
     /// Whether the status dot should tint amber (a test is in flight).
     pub fn working(&self) -> bool {
-        self.list_test_in_flight.is_some() || matches!(&self.mode, Mode::Form(f) if f.testing)
+        self.loading
+            || self.list_test_in_flight.is_some()
+            || matches!(&self.mode, Mode::Form(f) if f.testing || f.saving)
     }
 
     /// Status-bar right-side context: how many saved connections exist.
@@ -704,12 +791,33 @@ impl Connections {
         (s.connections.remove_confirm_body)(self.remove_pending.as_deref().unwrap_or_default())
     }
 
-    /// Reload the store from disk — called when navigating into the view, so
-    /// changes made via the CLI in the meantime are picked up. Skipped while
-    /// the form is open, so an in-progress edit is never clobbered.
-    pub fn refresh(&mut self) {
-        if matches!(self.mode, Mode::List) {
-            self.store = conn::load().unwrap_or_default();
+    /// Reload the store from disk — called at startup and when navigating into
+    /// the view, so changes made via the CLI in the meantime are picked up.
+    /// Skipped while the form is open, so an in-progress edit is never
+    /// clobbered.
+    pub fn refresh(&mut self) -> Task<Message> {
+        if self.loading || !matches!(self.mode, Mode::List) {
+            return Task::none();
+        }
+        self.loading = true;
+        Task::perform(db_ops::load_connections(), Message::Loaded)
+    }
+
+    /// Take over what is on disk after a read or a write. False if that failed,
+    /// which the status line then says.
+    fn accept(&mut self, s: &Strings, result: StoreResult) -> bool {
+        match result {
+            Ok((store, not_encrypted)) => {
+                self.store = store;
+                self.not_encrypted = not_encrypted;
+                self.error = false;
+                true
+            }
+            Err(e) => {
+                self.status = format!("{} {e}", s.common.error_prefix);
+                self.error = true;
+                false
+            }
         }
     }
 
@@ -724,6 +832,14 @@ impl Connections {
     pub fn update(&mut self, message: Message, s: &Strings) -> (Task<Message>, Effect) {
         let cs = &s.connections;
         match message {
+            Message::Loaded(result) => {
+                self.loading = false;
+                let had_error = self.error;
+                if self.accept(s, result) && had_error {
+                    self.status.clear();
+                }
+                (Task::none(), Effect::None)
+            }
             Message::AddNew => {
                 self.mode = Mode::Form(Box::new(ConnForm::empty()));
                 (Task::none(), Effect::None)
@@ -746,21 +862,20 @@ impl Connections {
                 let Some(name) = self.remove_pending.take() else {
                     return (Task::none(), Effect::None);
                 };
-                let mut store = self.store.clone();
-                store.remove(&name);
-                match conn::save(&store) {
-                    Ok(()) => {
-                        self.store = store;
-                        self.list_test_result.remove(&name);
-                        self.status = (cs.status_removed)(&name);
-                        self.error = false;
-                        (Task::none(), Effect::StoreChanged)
-                    }
-                    Err(e) => {
-                        self.set_error(s, e);
-                        (Task::none(), Effect::None)
-                    }
+                (
+                    Task::perform(db_ops::remove_connection(name.clone()), move |r| {
+                        Message::Removed(name.clone(), r)
+                    }),
+                    Effect::None,
+                )
+            }
+            Message::Removed(name, result) => {
+                if !self.accept(s, result) {
+                    return (Task::none(), Effect::None);
                 }
+                self.list_test_result.remove(&name);
+                self.status = (cs.status_removed)(&name);
+                (Task::none(), Effect::StoreChanged)
             }
             Message::Test(name) => {
                 self.list_test_in_flight = Some(name.clone());
@@ -975,57 +1090,60 @@ impl Connections {
                 (Task::none(), Effect::None)
             }
             Message::FormSave => {
-                let Mode::Form(form) = &self.mode else {
+                let Mode::Form(form) = &mut self.mode else {
                     return (Task::none(), Effect::None);
                 };
+                if form.saving {
+                    return (Task::none(), Effect::None);
+                }
                 match form.build_named(&self.store) {
                     Ok((name, saved)) => {
-                        let mut store = self.store.clone();
-                        if let Some(orig) = &form.editing {
-                            if orig != &name {
-                                store.remove(orig);
-                            }
-                        }
+                        form.saving = true;
                         let is_new = form.editing.is_none();
-                        store.insert(name.clone(), saved);
-                        match conn::save(&store) {
-                            Ok(()) => {
-                                self.store = store;
-                                self.mode = Mode::List;
-                                self.status = if is_new {
-                                    (cs.status_added)(&name)
-                                } else {
-                                    (cs.status_updated)(&name)
-                                };
-                                self.error = false;
-                                (Task::none(), Effect::StoreChanged)
-                            }
-                            Err(e) => {
-                                self.set_error(s, e);
-                                (Task::none(), Effect::None)
-                            }
-                        }
+                        let save = db_ops::save_connection(
+                            form.editing.clone(),
+                            name.clone(),
+                            saved,
+                            FormError::NameTaken.message(cs),
+                        );
+                        let done = move |result| Message::FormSaved {
+                            name: name.clone(),
+                            is_new,
+                            result,
+                        };
+                        (Task::perform(save, done), Effect::None)
                     }
                     Err(e) => {
-                        if let Mode::Form(form) = &mut self.mode {
-                            form.test_result = Some(TestOutcome::Err(e.message(cs)));
-                        }
+                        form.test_result = Some(TestOutcome::Err(e.message(cs)));
                         (Task::none(), Effect::None)
                     }
                 }
             }
+            Message::FormSaved {
+                name,
+                is_new,
+                result,
+            } => {
+                let saved = self.accept(s, result);
+                // The user may have cancelled the form, and opened another.
+                if let Mode::Form(form) = &mut self.mode {
+                    if form.saving && saved {
+                        self.mode = Mode::List;
+                    } else {
+                        form.saving = false;
+                    }
+                }
+                if !saved {
+                    return (Task::none(), Effect::None);
+                }
+                self.status = if is_new {
+                    (cs.status_added)(&name)
+                } else {
+                    (cs.status_updated)(&name)
+                };
+                (Task::none(), Effect::StoreChanged)
+            }
         }
-    }
-
-    /// Surface a store I/O error (`conn::save` failure) on the status line,
-    /// secret-redacted like every other error path in the app.
-    fn set_error(&mut self, s: &Strings, e: db_tabula::Error) {
-        self.status = format!(
-            "{} {}",
-            s.common.error_prefix,
-            redact_secrets(&e.to_string())
-        );
-        self.error = true;
     }
 
     /// The Connections view body (widget tree in `connections_view.rs`).
@@ -1037,6 +1155,7 @@ impl Connections {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db_ops::tests::{TempStore, ENV_LOCK};
 
     fn base_form() -> ConnForm {
         let mut f = ConnForm::empty();
@@ -1401,5 +1520,140 @@ mod tests {
         let (name, rebuilt) = form.build_named(&store).unwrap();
         assert_eq!(name, "wh");
         assert_eq!(rebuilt, saved);
+    }
+
+    /// Runs through what the UI does with a store on disk: the form saves, a
+    /// name taken by now is refused, and removing leaves the rest.
+    #[tokio::test]
+    async fn edits_reach_the_disk_encrypted() {
+        let _lock = ENV_LOCK.lock().await;
+        let file = TempStore::with(&conn::Store::new());
+        let s = crate::i18n::strings(crate::i18n::Lang::En);
+        let mut c = Connections::default();
+        let save = |editing: Option<&str>, name: &str| {
+            let saved = base_form().build_profile().unwrap();
+            let editing = editing.map(String::from);
+            db_ops::save_connection(editing, name.into(), saved, "taken".into())
+        };
+
+        let result = save(None, "wh").await;
+        assert!(result.is_ok());
+        c.mode = Mode::Form(Box::new(base_form()));
+        c.with_form(|f| f.saving = true);
+        let (_, effect) = c.update(
+            Message::FormSaved {
+                name: "wh".into(),
+                is_new: true,
+                result,
+            },
+            s,
+        );
+        assert_eq!(effect, Effect::StoreChanged);
+        assert!(matches!(c.mode, Mode::List));
+        assert_eq!(c.store["wh"], base_form().build_profile().unwrap());
+        assert_eq!(c.not_encrypted, None);
+        let text = std::fs::read_to_string(&file.path).unwrap();
+        assert!(text.contains("postgres://u:sealed.v1.envkey."), "{text}");
+
+        assert!(save(None, "wh").await.unwrap_err().contains("taken"));
+        assert_eq!(save(Some("wh"), "wh").await.unwrap().0.len(), 1);
+        let renamed = save(Some("wh"), "other").await.unwrap().0;
+        assert_eq!(renamed.into_keys().collect::<Vec<_>>(), ["other"]);
+        assert!(db_ops::remove_connection("other".into())
+            .await
+            .unwrap()
+            .0
+            .is_empty());
+    }
+
+    /// A failed save leaves the form open with what was entered in it.
+    #[test]
+    fn a_failed_save_keeps_the_form() {
+        let s = crate::i18n::strings(crate::i18n::Lang::En);
+        let mut c = Connections {
+            mode: Mode::Form(Box::new(base_form())),
+            ..Connections::default()
+        };
+        let (_, effect) = c.update(Message::FormSave, s);
+        assert_eq!(effect, Effect::None);
+        assert!(c.working());
+        let (_, effect) = c.update(
+            Message::FormSaved {
+                name: "wh".into(),
+                is_new: true,
+                result: Err("no store".into()),
+            },
+            s,
+        );
+        assert_eq!(effect, Effect::None);
+        assert!(!c.working());
+        assert!(c.status().1 && c.status().0.contains("no store"));
+        assert!(matches!(&c.mode, Mode::Form(f) if f.password == "p"));
+    }
+
+    /// The form never shows a token in place of a password, and writes back
+    /// what it was given unless something else was entered.
+    #[tokio::test]
+    async fn a_password_that_cannot_be_read_is_asked_for_again() {
+        let _lock = ENV_LOCK.lock().await;
+        let file = TempStore::with(&conn::Store::new());
+        let token = |n: u8| format!("sealed.v1.envkey.{}{n}", "A".repeat(43));
+        let text = format!(
+            r#"
+            [pg]
+            type = "postgres"
+            url = "postgres://u:{}@h:5432/db"
+            [[pg.ssh.hops]]
+            host = "b1"
+            user = "ada"
+            auth = {{ method = "password", password = "{}" }}
+            [[pg.ssh.hops]]
+            host = "b2"
+            user = "ada"
+            auth = {{ method = "keyfile", path = "/k", passphrase = "{}" }}
+            [ms]
+            type = "sqlserver"
+            url = "Server=h;Password={};Database=d"
+            [edge]
+            type = "d1"
+            account_id = "a"
+            database_id = "d"
+            api_token = "{}"
+            "#,
+            token(0),
+            token(1),
+            token(2),
+            token(3),
+            token(4),
+        );
+        std::fs::write(&file.path, text).unwrap();
+        let (store, _) = db_ops::load_connections().await.unwrap();
+
+        for (name, saved) in &store {
+            let form = ConnForm::from_saved(name, saved);
+            assert!(form.unreadable);
+            let fields = [&form.url, &form.password, &form.api_token].into_iter();
+            let hops = form.hops.iter().flat_map(|h| [&h.password, &h.passphrase]);
+            assert!(!fields.chain(hops).any(|f| f.contains("sealed")), "{name}");
+            assert_eq!(&form.build_profile().unwrap(), saved);
+        }
+
+        let mut form = ConnForm::from_saved("ms", &store["ms"]);
+        assert_eq!(form.url, "Server=h;Password=********;Database=d");
+        form.url = form.url.replace("Server=h", "Server=other");
+        let Connection::Sqlserver { url } = form.build_profile().unwrap().profile else {
+            panic!("another backend");
+        };
+        assert_eq!(
+            url,
+            format!("Server=other;Password={};Database=d", token(3))
+        );
+
+        let mut form = ConnForm::from_saved("pg", &store["pg"]);
+        form.password = "new".into();
+        let Connection::Postgres { url } = form.build_profile().unwrap().profile else {
+            panic!("another backend");
+        };
+        assert_eq!(url, "postgres://u:new@h:5432/db");
     }
 }

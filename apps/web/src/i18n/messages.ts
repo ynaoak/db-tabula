@@ -685,7 +685,7 @@ export const en = {
       connIntro:
         "conn add/list/show/remove manage named backends you can target ad hoc with -C/--connection (on schema, query, and export), without writing a full config file. A connection holds only what's needed to connect — the query or table is supplied per command.",
       connStorage:
-        "Saved connections are stored as TOML at $DB_TABULA_CONNECTIONS, or else $XDG_CONFIG_HOME/db-tabula/connections.toml (default ~/.config/db-tabula/connections.toml). Secrets are redacted in conn list / conn show output.",
+        "Saved connections are stored as TOML at $DB_TABULA_CONNECTIONS, or else $XDG_CONFIG_HOME/db-tabula/connections.toml (default ~/.config/db-tabula/connections.toml). Passwords in it are encrypted: for the signed-in user on Windows, with a key in the OS keychain on macOS and Linux, or with the key in $DB_TABULA_SECRET_KEY on servers and in containers. Secrets are redacted in conn list / conn show output.",
       examplesTitle: "Examples",
       flagsTitle: "Global flags",
       flagsBody:
@@ -1403,7 +1403,7 @@ export const ja: Messages = {
       connIntro:
         "conn add/list/show/remove は、完全な設定ファイルを書かずに -C/--connection(schema・query・export で使用)でその場で指定できる、名前付きバックエンドを管理します。接続には接続に必要な情報のみを保持し、query や table はコマンドごとに指定します。",
       connStorage:
-        "保存済み接続は $DB_TABULA_CONNECTIONS、なければ $XDG_CONFIG_HOME/db-tabula/connections.toml(デフォルトは ~/.config/db-tabula/connections.toml)に TOML として保存されます。conn list / conn show の出力ではシークレットがマスクされます。",
+        "保存済み接続は $DB_TABULA_CONNECTIONS、なければ $XDG_CONFIG_HOME/db-tabula/connections.toml(デフォルトは ~/.config/db-tabula/connections.toml)に TOML として保存されます。パスワードは暗号化されます(Windows ではサインイン中のユーザー用に、macOS と Linux では OS のキーチェーンにある鍵で、サーバーやコンテナでは $DB_TABULA_SECRET_KEY の鍵で)。conn list / conn show の出力ではシークレットがマスクされます。",
       examplesTitle: "使用例",
       flagsTitle: "グローバルフラグ",
       flagsBody:

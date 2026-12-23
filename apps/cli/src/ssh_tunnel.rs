@@ -62,7 +62,7 @@ pub struct SshHop {
 }
 
 /// How to authenticate one [`SshHop`].
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "method", rename_all = "lowercase")]
 pub enum SshAuth {
     KeyFile {
@@ -73,6 +73,16 @@ pub enum SshAuth {
     Password {
         password: String,
     },
+}
+
+/// Leaves the passphrase and the password out.
+impl std::fmt::Debug for SshAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SshAuth::KeyFile { path, .. } => write!(f, "KeyFile({})", path.display()),
+            SshAuth::Password { .. } => f.write_str("Password(***)"),
+        }
+    }
 }
 
 /// A saved connection's SSH tunnel configuration: 1–3 hops, in chain order

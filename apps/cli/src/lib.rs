@@ -68,6 +68,7 @@ pub mod query;
 pub mod relations;
 pub mod repl;
 pub mod schemadiff;
+pub mod secret_box;
 pub mod sqlsplit;
 pub mod sqlvalue;
 pub mod ssh_tunnel;

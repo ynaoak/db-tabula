@@ -259,6 +259,10 @@ pub const EN: Strings = Strings {
         button_add: "+ Add connection",
         group_ungrouped: "Ungrouped",
         empty_state: "No saved connections yet. Add one to get started.",
+        loading: "Loading saved connections…",
+        not_encrypted: |why| format!("Saved passwords are not encrypted: {why}"),
+        password_unreadable: "The saved password can't be read on this computer. Enter it again, \
+                              or leave the field as it is to keep what is saved.",
         ssh_badge: "SSH",
         action_edit: "Edit",
         action_test: "Test",

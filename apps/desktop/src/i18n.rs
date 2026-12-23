@@ -425,6 +425,13 @@ pub struct ConnectionsStrings {
     pub button_add: &'static str,
     pub group_ungrouped: &'static str,
     pub empty_state: &'static str,
+    /// In place of `empty_state` until the file has been read, which may wait
+    /// for the user to unlock the OS keychain.
+    pub loading: &'static str,
+    /// "Saved passwords are not encrypted: {why}".
+    pub not_encrypted: fn(&str) -> String,
+    /// In the form of a connection whose saved password cannot be decrypted.
+    pub password_unreadable: &'static str,
     pub ssh_badge: &'static str,
     pub action_edit: &'static str,
     pub action_test: &'static str,

@@ -273,6 +273,10 @@ pub const JA: Strings = Strings {
         button_add: "+ 接続を追加",
         group_ungrouped: "未分類",
         empty_state: "保存済み接続はまだありません。追加して始めましょう。",
+        loading: "保存済み接続を読み込み中…",
+        not_encrypted: |why| format!("保存済みのパスワードは暗号化されていません: {why}"),
+        password_unreadable: "保存されているパスワードをこのコンピューターでは読み取れません。\
+                              もう一度入力してください。欄をそのままにすると、保存内容は変わりません。",
         ssh_badge: "SSH",
         action_edit: "編集",
         action_test: "テスト",

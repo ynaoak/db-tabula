@@ -31,6 +31,14 @@
 //! # api_token omitted → $CLOUDFLARE_API_TOKEN at connect time
 //! ```
 //!
+//! Passwords are encrypted before they reach the file: the secret part of a
+//! `url`, an SSH hop's `password` / `passphrase` and a D1 `api_token` read
+//! `sealed.v1.…` there, while everything around them stays readable. In memory
+//! they are what the user typed. [`load`] and [`save`] are the only way in and
+//! out, so nothing else needs to know. See [`crate::secret_box`] for where the
+//! key is. An entry written by hand with a plaintext password, or by a version
+//! from before this, works too; [`load`] encrypts it in place.
+//!
 //! A connection holds only the parameters needed to *connect* — the query or
 //! table is supplied per command (e.g. `query -C warehouse "SELECT …"`).
 //!
@@ -44,7 +52,8 @@
 //! tests below.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::fmt;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -59,10 +68,16 @@ use crate::config::{
 };
 use crate::error::{Error, Result};
 use crate::model::Dialect;
+use crate::secret_box::{OsSealer, Sealer};
 use crate::ssh_tunnel::{self, SshTunnelConfig};
 
+mod file;
+mod secrets;
+
+pub use secrets::{is_unreadable, mask_unreadable_ado};
+
 /// A named backend you can connect to (connection parameters only).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Connection {
     Bigquery {
@@ -102,6 +117,13 @@ pub enum Connection {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         api_token: Option<String>,
     },
+}
+
+/// The redacted [`Connection::summary`], so that a password cannot reach a log.
+impl fmt::Debug for Connection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Connection({})", self.summary())
+    }
 }
 
 impl Connection {
@@ -149,9 +171,9 @@ impl Connection {
                 instance,
                 database,
             } => format!("spanner    {project_id}/{instance}/{database}"),
-            Connection::Postgres { url } => format!("postgres   {}", redact_url(url)),
-            Connection::Mysql { url } => format!("mysql      {}", redact_url(url)),
-            Connection::Sqlserver { url } => format!("sqlserver  {}", redact_ado(url)),
+            Connection::Postgres { .. } => format!("postgres   {}", secrets::redact(self)),
+            Connection::Mysql { .. } => format!("mysql      {}", secrets::redact(self)),
+            Connection::Sqlserver { .. } => format!("sqlserver  {}", secrets::redact(self)),
             // A file path carries no credentials, so nothing to redact.
             Connection::Sqlite { path } => format!("sqlite     {path}"),
             Connection::D1 {
@@ -188,6 +210,7 @@ impl Connection {
         auth: Option<&TokenSource>,
         max_connections: u32,
     ) -> Result<AnyClient> {
+        secrets::check_profile_readable(self)?;
         Ok(match self {
             Connection::Bigquery {
                 project_id,
@@ -367,7 +390,7 @@ fn rewrite_ado_host_port(ado: &str, local_port: u16) -> String {
 /// The discrete parts of a `scheme://[user[:password]@]host[:port]/database`
 /// connection URL, for editing a PostgreSQL/MySQL connection as separate
 /// fields (the desktop GUI's connection form) instead of a raw URL.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct SqlUrlParts {
     pub host: String,
     /// `None` when the URL has no explicit port (the driver's default port
@@ -377,6 +400,18 @@ pub struct SqlUrlParts {
     pub password: String,
     /// The URL path with its leading `/` stripped.
     pub database: String,
+}
+
+/// Leaves the password out.
+impl fmt::Debug for SqlUrlParts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SqlUrlParts")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("user", &self.user)
+            .field("database", &self.database)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Split a `postgres://`/`mysql://` connection URL into discrete parts.
@@ -492,6 +527,12 @@ impl SavedConnection {
         self.profile.supports_ssh_tunnel()
     }
 
+    /// Whether any saved secret of this connection could not be read, which
+    /// makes [`Self::build`] refuse.
+    pub fn is_unreadable(&self) -> bool {
+        secrets::check_readable(self).is_err()
+    }
+
     /// A one-line, secret-redacted description for `conn list` / `conn
     /// show`: the backend summary (see [`Connection::summary`]), extended
     /// with the group, SSH hop count, and sql_files count when present.
@@ -531,6 +572,7 @@ impl SavedConnection {
         auth: Option<&TokenSource>,
         max_connections: u32,
     ) -> Result<BuiltConnection> {
+        secrets::check_readable(self)?;
         let Some(ssh_cfg) = &self.ssh else {
             return Ok(BuiltConnection::direct(
                 self.profile
@@ -661,21 +703,115 @@ pub fn store_path() -> Result<PathBuf> {
     })
 }
 
-/// Load all saved connections (an empty store if the file does not exist).
+/// Load all saved connections (an empty store if the file does not exist),
+/// with their secrets decrypted.
 ///
 /// Old (pre-tunnel) entries — bare `Connection` fields with no `group`/`ssh`/
 /// `sql_files` keys — deserialize into [`SavedConnection`] with those three
 /// fields defaulted (`None`/`None`/empty); see [`SavedConnection`]'s docs.
+///
+/// Plaintext secrets found in the file are encrypted there and then. If that
+/// is not possible the file is left as it is, the connections work, and a
+/// warning goes to stderr once per process.
+///
+/// A secret that cannot be decrypted is no reason to fail: the connection is
+/// returned with everything else intact, and refuses to be built.
+///
+/// May block for as long as the OS shows an unlock prompt.
 pub fn load() -> Result<Store> {
-    let path = store_path()?;
-    let store: Store = match std::fs::read_to_string(&path) {
-        Ok(text) => toml::from_str(&text)
-            .map_err(|e| Error::config(format!("parsing {}: {e}", path.display())))?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Store::new(),
+    let (store, unprotected) = load_reporting()?;
+    warn_unprotected(unprotected);
+    Ok(store)
+}
+
+/// [`load`], for a caller with no stderr to warn on: also returns why secrets
+/// remain in plaintext in the file, if any do.
+pub fn load_reporting() -> Result<(Store, Option<String>)> {
+    load_from(&store_path()?, &OsSealer)
+}
+
+fn load_from(path: &Path, sealer: &dyn Sealer) -> Result<(Store, Option<String>)> {
+    let Some((text, on_disk)) = read(path)? else {
+        return Ok((Store::new(), None));
+    };
+    let mut store = on_disk.clone();
+    let unprotected = if secrets::open_all(&mut store, sealer) {
+        encrypt_in_place(path, &text, &on_disk, sealer).err()
+    } else {
+        None
+    };
+    Ok((store, unprotected))
+}
+
+/// Read and parse the file, leaving its secrets as they are. `None` if there
+/// is no such file.
+fn read(path: &Path) -> Result<Option<(String, Store)>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(Error::config(format!("reading {}: {e}", path.display()))),
     };
+    let store = toml::from_str(&text).map_err(|e| {
+        Error::config(format!(
+            "parsing {}: {}",
+            path.display(),
+            describe_parse_error(&text, &e)
+        ))
+    })?;
     validate_ssh_configs(&store)?;
-    Ok(store)
+    Ok(Some((text, store)))
+}
+
+/// What is wrong and on which line. The error's own text quotes the line, and
+/// some messages quote the value, which may be a password.
+fn describe_parse_error(text: &str, e: &toml::de::Error) -> String {
+    let message = match e.message().split_once("expected ") {
+        Some((quoting, expected)) if quoting.starts_with("invalid ") => {
+            format!("invalid value, expected {expected}")
+        }
+        _ => e.message().to_string(),
+    };
+    match e.span().and_then(|span| text.get(..span.start)) {
+        Some(before) => format!("line {}: {message}", before.matches('\n').count() + 1),
+        None => message,
+    }
+}
+
+/// Encrypt the plaintext secrets of a file from before they were, or written
+/// by hand. An error says why it stays as it is, which is safe.
+fn encrypt_in_place(
+    path: &Path,
+    text: &str,
+    on_disk: &Store,
+    sealer: &dyn Sealer,
+) -> std::result::Result<(), String> {
+    let sealed = secrets::seal_file(text, on_disk, sealer)?;
+    // Changed since it was read, by someone else: the next load will do it.
+    if !std::fs::read_to_string(path).is_ok_and(|now| now == text) {
+        return Ok(());
+    }
+    file::replace(path, &sealed).map_err(|e| format!("the file can't be rewritten: {e}"))
+}
+
+/// Warn on stderr, never on stdout, which scripts parse.
+fn warn_unprotected(why: Option<String>) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    if let Some(why) = why {
+        ONCE.call_once(|| {
+            let path = store_path().unwrap_or_default();
+            eprintln!(
+                "warning: the passwords in {} are not encrypted: {why}",
+                path.display()
+            );
+        });
+    }
+}
+
+/// The names of the saved connections. Decrypts nothing, so it neither blocks
+/// nor changes the file.
+pub fn names() -> Result<Vec<String>> {
+    let on_disk = read(&store_path()?)?;
+    Ok(on_disk.map_or_else(Vec::new, |(_, store)| store.into_keys().collect()))
 }
 
 /// Reject an SSH hop count outside 1..=3 for any saved connection, with a
@@ -693,39 +829,41 @@ fn validate_ssh_configs(store: &Store) -> Result<()> {
 
 /// Persist the store, creating the parent directory if needed.
 ///
-/// The store holds plaintext database passwords (in connection URLs / ADO
-/// strings), so on Unix both the file and its parent directory are locked
-/// down to the owner (`0600` / `0700`) after every write — on first create
-/// and on every subsequent overwrite alike, regardless of the process umask.
+/// Secrets are encrypted on the way. If a new or changed one cannot be, that
+/// is an error and the file stays as it was. One that is in the file in
+/// plaintext already, from an earlier version, may stay that way with a
+/// warning on stderr, so that other connections can still be edited.
+///
+/// The file is replaced in one step, so a crash never leaves half of it. On
+/// Unix both the file and its parent directory are locked down to the owner
+/// (`0600` / `0700`), regardless of the process umask.
+///
+/// May block, as [`load`].
 pub fn save(store: &Store) -> Result<()> {
+    warn_unprotected(save_reporting(store)?);
+    Ok(())
+}
+
+/// [`save`], for a caller with no stderr to warn on: also returns why secrets
+/// remain in plaintext in the file, if any do.
+pub fn save_reporting(store: &Store) -> Result<Option<String>> {
+    save_to(&store_path()?, store, &OsSealer)
+}
+
+fn save_to(path: &Path, store: &Store, sealer: &dyn Sealer) -> Result<Option<String>> {
     validate_ssh_configs(store)?;
-    let path = store_path()?;
+    let on_disk = read(path)?.map_or_else(Store::new, |(_, store)| store);
+    let (sealed, unprotected) = secrets::seal_all(store, &on_disk, sealer)?;
+    let text = toml::to_string_pretty(&sealed)
+        .map_err(|e| Error::config(format!("serializing connections: {e}")))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|e| Error::config(format!("creating {}: {e}", dir.display())))?;
         restrict_dir_permissions(dir)?;
     }
-    let text = toml::to_string_pretty(store)
-        .map_err(|e| Error::config(format!("serializing connections: {e}")))?;
-    std::fs::write(&path, text)
+    file::replace(path, &text)
         .map_err(|e| Error::config(format!("writing {}: {e}", path.display())))?;
-    restrict_file_permissions(&path)?;
-    Ok(())
-}
-
-/// Restrict `path` (the connections file) to owner read/write (`0600`).
-#[cfg(unix)]
-fn restrict_file_permissions(path: &std::path::Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-        .map_err(|e| Error::config(format!("setting permissions on {}: {e}", path.display())))
-}
-
-/// No-op on non-Unix targets: there are no POSIX permission bits to set (e.g.
-/// Windows uses ACLs instead), so the file is left with its default ACL.
-#[cfg(not(unix))]
-fn restrict_file_permissions(_path: &std::path::Path) -> Result<()> {
-    Ok(())
+    Ok(unprotected)
 }
 
 /// Restrict `dir` (the connections file's parent directory) to owner-only
@@ -737,7 +875,8 @@ fn restrict_dir_permissions(dir: &std::path::Path) -> Result<()> {
         .map_err(|e| Error::config(format!("setting permissions on {}: {e}", dir.display())))
 }
 
-/// No-op on non-Unix targets: see [`restrict_file_permissions`].
+/// No-op on non-Unix targets: there are no POSIX permission bits to set (e.g.
+/// Windows uses ACLs instead), so the directory is left with its default ACL.
 #[cfg(not(unix))]
 fn restrict_dir_permissions(_dir: &std::path::Path) -> Result<()> {
     Ok(())

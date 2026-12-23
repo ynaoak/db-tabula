@@ -213,9 +213,7 @@ impl Default for Database {
             op: Op::Query,
             last_tool_op: Op::Schema,
             backend: Backend::Source,
-            saved_conns: conn::load()
-                .map(|s| s.into_keys().collect())
-                .unwrap_or_default(),
+            saved_conns: conn::names().unwrap_or_default(),
             conn: None,
             format: Fmt::Table,
             limit: RowLimit::default(),
