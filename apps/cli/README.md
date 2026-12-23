@@ -5,10 +5,8 @@ migrations built on top. Sync runs across **BigQuery**, **Spanner**,
 **PostgreSQL**, **MySQL**, **SQL Server**, **SQLite**, and **Cloudflare D1** in any source → sink
 combination.
 
-📖 **Website** (GitHub Pages-ready, in [`docs/`](docs/)): landing
-([`docs/index.html`](docs/index.html)), features
-([`docs/features.html`](docs/features.html)), and documentation
-([`docs/docs.html`](docs/docs.html)).
+📖 **Website**: <https://db-tabula.ynaoak.dev> — landing page, and
+documentation at [`/docs`](https://db-tabula.ynaoak.dev/docs).
 
 Two pillars:
 
