@@ -62,6 +62,12 @@ Mac App Store build, whose `HOME` is redirected into the app container.
 That is how the platforms work, not something to route around. Point both at
 one directory with `DB_TABULA_CONFIG_DIR` if you want them to share.
 
+Saved passwords are encrypted with a key in the Keychain on macOS and in the
+Secret Service on Linux, and for the Windows user, with no key of the app's, on
+Windows. macOS grants a Keychain entry to the program that made it, by its
+signature. So it asks the user once when the CLI reads the entry of the desktop
+app or the other way round, and an unsigned build asks again after each rebuild.
+
 ## macOS
 
 ### Building the bundle
@@ -140,11 +146,12 @@ Set the bundle identifier to one you actually own —
 `DB_TABULA_BUNDLE_ID=com.example.db-tabula scripts/macos-bundle.sh …`. The
 default (`io.github.ynaoak.db-tabula`) is a placeholder.
 
-`ITSAppUsesNonExemptEncryption` is declared `false` in `Info.plist`: the app
-uses encryption only as TLS to database servers and HTTPS for release
-metadata, which is the standard-protocol exemption. That answer stops being
-correct if the app ever encrypts something itself (say, saved credentials with
-a bundled cipher).
+`ITSAppUsesNonExemptEncryption` is declared `false` in `Info.plist`. **Decide
+this again before the next App Store upload.** The answer dates from when the
+app used encryption only as TLS to database servers and HTTPS for release
+metadata, which is the standard-protocol exemption. It now also encrypts saved
+passwords itself: AES-256-GCM from the bundled `ring`, with a key in the
+Keychain.
 
 ## Windows
 
@@ -193,6 +200,9 @@ Granting broad filesystem access would defeat the portal model and is
 unnecessary. Build such a package with `DB_TABULA_CHANNEL` unset or `direct` —
 Flatpak's own updater handles updates, so a future `flatpak` channel would
 belong in `channel.rs` alongside the store ones.
+
+Saving a password needs the Secret Service: such a package must declare
+`--talk-name=org.freedesktop.secrets`. Without it, passwords cannot be saved.
 
 ## Storage-access model
 

@@ -342,6 +342,25 @@ Spanner `instance`/`database`) — the query or table is given per command.
 <name>` as an alternative to a `--config` file, so ad-hoc work against any
 backend needs no `db-tabula.toml`. `conn list` / `conn show` redact passwords.
 
+Passwords, SSH passphrases and API tokens are encrypted in that file; host, user
+and database stay readable. What holds the key depends on where it runs:
+
+- **Windows**: they are encrypted for the signed-in Windows user (DPAPI).
+- **macOS / Linux**: the key is in the Keychain / the Secret Service (GNOME
+  Keyring, KWallet), under the name `db-tabula`.
+- **Servers and containers**, which have neither: set `DB_TABULA_SECRET_KEY` to
+  the output of `openssl rand -base64 32`, and keep it. Every later run needs the
+  same key.
+
+If none of these is available, `conn add` refuses to save a password. A file
+from an earlier version, or one you write by hand, may hold plaintext passwords:
+the next command encrypts them in place, or, where it cannot, leaves the file as
+it is and warns on stderr. If you copy the file to another computer, enter the
+passwords there again (with `DB_TABULA_SECRET_KEY`, the same key is enough).
+
+None of this concerns a hand-written `db-tabula.toml`: it is never changed, and
+`${VAR}` keeps secrets out of it.
+
 ## How sync works
 
 1. **Read the target design** via `read_schema` (`INFORMATION_SCHEMA` /

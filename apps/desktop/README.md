@@ -99,12 +99,14 @@ For a **sandboxed** macOS build, the **entitlements** live in
 user-selected file access plus `network.client`, without which the sandbox
 denies every database connection. See [`PACKAGING.md`](PACKAGING.md) for how
 they are applied at codesign time and why non-sandboxed builds, Windows,
-Linux, and Flatpak (via portals) need nothing extra.
+Linux, and Flatpak (via portals) need nothing extra. A Flatpak does need the
+Secret Service, to save passwords.
 
 Preferences, saved connections, and query history share one directory:
 `%APPDATA%\db-tabula\` on Windows, `~/.config/db-tabula/` elsewhere, with
-`$DB_TABULA_CONFIG_DIR` and `$XDG_CONFIG_HOME` honored everywhere. Store
-builds do not share that directory with downloaded builds — the platforms
+`$DB_TABULA_CONFIG_DIR` and `$XDG_CONFIG_HOME` honored everywhere. The passwords
+of saved connections are encrypted; see the [CLI's README](../cli/README.md#saved-connections).
+Store builds do not share that directory with downloaded builds — the platforms
 redirect it into the package container — so `$DB_TABULA_CONFIG_DIR` is the way
 to point both at one config.
 

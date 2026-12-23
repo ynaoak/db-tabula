@@ -61,9 +61,9 @@
 	  Store Connect does not need a yearly self-classification report. Declared
 	  here so each upload does not re-ask the question.
 
-	  This is the answer for *this* app's current feature set. Adding
-	  encryption that is not a standard transport protocol (say, encrypting
-	  saved credentials with a bundled cipher) makes it wrong.
+	  That was the answer before the app encrypted saved passwords with a
+	  bundled cipher. It has to be decided again before the next App Store
+	  upload: see PACKAGING.md.
 	-->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>

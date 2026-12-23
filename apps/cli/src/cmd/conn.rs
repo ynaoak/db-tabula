@@ -63,8 +63,8 @@ pub(crate) enum ConnAction {
         account_id: Option<String>,
         /// Cloudflare API token to save with the connection (d1). Optional
         /// and best left out: without it `$CLOUDFLARE_API_TOKEN` is read at
-        /// connect time, which keeps the secret out of shell history and
-        /// `connections.toml`.
+        /// connect time, which keeps the secret out of shell history.
+        /// `connections.toml` holds it encrypted.
         #[arg(long)]
         api_token: Option<String>,
         /// BigQuery query location (optional).

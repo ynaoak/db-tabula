@@ -20,6 +20,7 @@ use db_tabula::sync::SyncEngine;
 use db_tabula::table::{self, TableOptions};
 use db_tabula::{check, conn, migrate};
 
+use crate::connections::StoreResult;
 use crate::redact::redact_secrets;
 
 /// Stringify an error with connection secrets scrubbed — every error that
@@ -475,7 +476,7 @@ async fn connect_target(target: &Target) -> Result<Arc<BuiltConnection>, String>
 async fn build_connection(target: &Target) -> Result<BuiltConnection, String> {
     match &target.conn {
         Some(name) => {
-            let c = conn::get(name).map_err(err_str)?;
+            let c = saved_connection(name.clone()).await?;
             let auth = if c.needs_gcp() {
                 Some(TokenSource::discover().await.map_err(err_str)?)
             } else {
@@ -949,11 +950,72 @@ pub async fn run_sync(path: String, write: bool, prune: bool) -> Result<String, 
 
 // ─── Connections view (`connections.rs`) ───────────────────────────────────
 
+/// Run something on the saved connections off the async threads: it may block
+/// for as long as the OS asks the user to unlock the encryption key. One at a
+/// time, so that two edits cannot undo each other.
+async fn on_store<T: Send + 'static>(
+    f: impl FnOnce() -> db_tabula::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    tokio::task::spawn_blocking(move || {
+        let _one = ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        f()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(err_str)
+}
+
+async fn saved_connection(name: String) -> Result<SavedConnection, String> {
+    on_store(move || conn::get(&name)).await
+}
+
+/// Read the saved connections.
+pub async fn load_connections() -> StoreResult {
+    on_store(conn::load_reporting).await
+}
+
+/// Remove a connection from the ones on disk.
+pub async fn remove_connection(name: String) -> StoreResult {
+    on_store(move || {
+        let mut store = conn::load_reporting()?.0;
+        store.remove(&name);
+        let not_encrypted = conn::save_reporting(&store)?;
+        Ok((store, not_encrypted))
+    })
+    .await
+}
+
+/// Add a connection to the ones on disk, in place of the one called `editing`
+/// if given. `name_taken` is the error if another one has that name by now.
+pub async fn save_connection(
+    editing: Option<String>,
+    name: String,
+    saved: SavedConnection,
+    name_taken: String,
+) -> StoreResult {
+    on_store(move || {
+        let mut store = conn::load_reporting()?.0;
+        if let Some(old) = editing {
+            store.remove(&old);
+        }
+        if store.contains_key(&name) {
+            return Err(db_tabula::Error::config(name_taken));
+        }
+        store.insert(name, saved);
+        let not_encrypted = conn::save_reporting(&store)?;
+        Ok((store, not_encrypted))
+    })
+    .await
+}
+
 /// Test connectivity for an already-saved connection — the Connections view's
 /// per-row Test action, going through the exact same path `db-tabula conn
 /// test` uses (see [`SavedConnection::test_connection`]).
 pub async fn test_saved_connection(name: String) -> Result<Option<String>, String> {
-    let c = conn::get(&name).map_err(err_str)?;
+    let c = saved_connection(name).await?;
     test_connection_profile(&c).await
 }
 
@@ -979,7 +1041,7 @@ async fn test_connection_profile(c: &SavedConnection) -> Result<Option<String>, 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -1014,18 +1076,22 @@ mod tests {
     /// pointing it at their own temp file would otherwise race on the same
     /// key. An async-aware `tokio::sync::Mutex` (not `std::sync::Mutex`) so
     /// the guard can be held across each test's `.await`.
-    static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(crate) static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     /// Points `DB_TABULA_CONNECTIONS` at a fresh temp file holding `store`
     /// for the lifetime of the guard; restores (unsets) it and deletes the
     /// file on drop. Callers must hold `ENV_LOCK` for at least as long as
     /// this guard lives.
-    struct TempStore {
-        path: std::path::PathBuf,
+    ///
+    /// Passwords are encrypted with a throwaway key, so that no test depends on
+    /// a credential store or writes to the developer's own. It stays set, as
+    /// every test uses the same.
+    pub(crate) struct TempStore {
+        pub(crate) path: std::path::PathBuf,
     }
 
     impl TempStore {
-        fn with(store: &conn::Store) -> TempStore {
+        pub(crate) fn with(store: &conn::Store) -> TempStore {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             // The file goes in a directory of its own, never straight into
             // `temp_dir()`: `conn::save` chmods the store's *parent* to 0700,
@@ -1040,6 +1106,7 @@ mod tests {
             std::fs::create_dir_all(&dir).expect("create temp connections dir");
             let path = dir.join("connections.toml");
             std::env::set_var("DB_TABULA_CONNECTIONS", &path);
+            std::env::set_var("DB_TABULA_SECRET_KEY", format!("{}=", "A".repeat(43)));
             conn::save(store).expect("save temp connections store");
             TempStore { path }
         }

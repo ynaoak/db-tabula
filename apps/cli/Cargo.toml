@@ -23,6 +23,9 @@ serde_json = "1"
 thiserror = "2"
 clap = { version = "4", features = ["derive"] }
 toml = "0.8"
+# Encrypting the secrets of an existing `connections.toml` in place, keeping
+# its comments and layout. What `toml` itself is built on, at the same version.
+toml_edit = "0.22"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 gcp_auth = "0.12"
@@ -65,5 +68,23 @@ sha2 = "0.10"
 
 core-wasm = { path = "../../packages/core-wasm" }
 
+# AES-256-GCM for the saved secrets (`secret_box`). The version rustls and russh
+# already build, so this adds nothing to the graph.
+ring = "0.17"
+
+# Where the key for those secrets lives: the macOS Keychain, or the Secret
+# Service (GNOME Keyring, KWallet) over D-Bus in pure Rust — no libdbus or
+# libsecret to install, like the rest of this crate's dependencies.
+[target.'cfg(any(target_os="macos",target_os="linux"))'.dependencies]
+keyring = { version = "4.1.6", default-features = false, features = ["v1", "apple-native-keyring-store", "zbus-secret-service-keyring-store"] }
+
+# On Windows there is no key of ours to keep: DPAPI ties the value to the
+# signed-in user.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
 [dev-dependencies]
 serde_json = "1"
+# `secret_box`'s tests prove it can be called from inside a runtime of either
+# flavor.
+tokio = { version = "1", features = ["rt-multi-thread"] }
