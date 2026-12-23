@@ -116,7 +116,9 @@ jobs:
         include:
           - os: ubuntu-22.04
             platform: linux-x86_64
-          - os: macos-latest
+          # macOS arm64 ランナー（macos-latest）は混雑時に割り当てられず取り消されることがあるため
+          # （v0.1.0 で 2 回発生）、Intel ランナーで arm64 + x86_64 の universal を作る。
+          - os: macos-15-intel
             platform: macos-universal
           - os: windows-latest
             platform: windows-x86_64
