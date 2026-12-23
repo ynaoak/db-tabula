@@ -111,6 +111,10 @@ jobs:
           token: ${{ secrets.RELEASE_TOKEN }}
           # タグ・履歴を使うため全履歴を取得する
           fetch-depth: 0
+          # checkout が残す認証ヘッダーと release-public.sh が付ける PAT のヘッダーが
+          # 両方送られると GitHub が HTTP 400 を返すため、checkout 側は保存しない。
+          # 以降の git 操作（dev のタグ push・public の push）はスクリプトの PAT で行う。
+          persist-credentials: false
           path: dev
 
       # --skip-if-tagged: 直前に別の実行が済ませていれば何もしない（冪等）。
